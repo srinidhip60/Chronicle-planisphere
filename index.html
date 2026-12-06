@@ -10,44 +10,70 @@
 </head>
 <body>
   <div id="game-shell" class="game-shell" data-state="boot">
-    <!-- Full-screen animated cosmos, particles & central astrolabe canvas -->
+    <!-- Full-screen 2D HTML5 Canvas -->
     <canvas
       id="game-canvas"
       class="game-canvas"
-      aria-label="Parchment Planisphere celestial canvas"
+      aria-label="Parchment Planisphere game board canvas"
     ></canvas>
 
-    <!-- Subtle top observatory chrome (visible during gameplay / active preview) -->
-    <header class="hud-top" aria-label="Observatory status bar">
-      <button
-        type="button"
-        id="btn-back-menu"
-        class="brand-badge brand-badge--interactive"
-        aria-label="Return to main menu"
-        title="Return to Main Menu (Esc)"
-      >
-        <img
-          src="assets/planisphere-emblem.svg"
-          alt=""
-          class="brand-emblem"
-          width="22"
-          height="22"
-        />
-        <span class="brand-title">Parchment Planisphere</span>
-      </button>
+    <!-- =====================================================================
+         TOP GAME HUD (Level, Timer, Progress) — Visible during gameplay
+         ===================================================================== -->
+    <header class="game-hud-top" id="game-hud-top" aria-label="Game status HUD">
+      <div class="hud-cluster hud-cluster--left">
+        <button
+          type="button"
+          id="btn-back-menu"
+          class="hud-pill hud-pill--btn"
+          aria-label="Return to main menu"
+          title="Return to Main Menu (Esc)"
+        >
+          <img
+            src="assets/planisphere-emblem.svg"
+            alt=""
+            class="brand-emblem"
+            width="20"
+            height="20"
+          />
+          <span class="hud-pill-text">Menu</span>
+        </button>
 
-      <div class="status-pill" id="status-pill" role="status" aria-live="polite">
-        <span class="status-dot" aria-hidden="true"></span>
-        <span id="status-text">Aligning Spheres…</span>
+        <div class="hud-metric" aria-label="Current level">
+          <span class="hud-label">Chart</span>
+          <strong class="hud-value" id="hud-level">I &middot; Dawn</strong>
+        </div>
+      </div>
+
+      <div class="hud-cluster hud-cluster--center">
+        <div class="hud-metric hud-metric--timer" aria-label="Elapsed time">
+          <span class="hud-label">Timer</span>
+          <strong class="hud-value hud-timer-value" id="hud-timer">00:00</strong>
+        </div>
+      </div>
+
+      <div class="hud-cluster hud-cluster--right">
+        <div class="hud-metric hud-metric--progress" aria-label="Level progress">
+          <div class="hud-progress-head">
+            <span class="hud-label">Progress</span>
+            <strong class="hud-value" id="hud-progress-text">0 / 3</strong>
+          </div>
+          <div class="hud-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="hud-progress-bar-wrap">
+            <div class="hud-progress-fill" id="hud-progress-fill"></div>
+          </div>
+        </div>
+
+        <div class="status-pill" id="status-pill" role="status" aria-live="polite">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="status-text">Observatory</span>
+        </div>
       </div>
     </header>
 
     <!-- =====================================================================
-         MAIN MENU INTERFACE
-         Balanced layout: Title Crest -> Open Astrolabe Stage -> Menu Deck
+         MAIN MENU OVERLAY (Phase 1)
          ===================================================================== -->
     <main class="menu-overlay" id="title-overlay" aria-label="Main Menu">
-      <!-- Top Title Crest -->
       <section class="title-crest" aria-labelledby="menu-heading">
         <div class="eyebrow-row" aria-hidden="true">
           <span class="eyebrow-rule"></span>
@@ -75,12 +101,10 @@
         </p>
       </section>
 
-      <!-- Open Central Stage: Canvas Astrolabe centers cleanly inside this box -->
       <div class="astrolabe-stage" id="astrolabe-stage" aria-hidden="true">
         <div class="stage-ring-glow"></div>
       </div>
 
-      <!-- Lower Menu Action Deck -->
       <nav class="menu-deck" aria-label="Primary navigation">
         <div class="menu-deck-backdrop">
           <button type="button" id="btn-play" class="menu-btn menu-btn--primary">
@@ -130,18 +154,48 @@
     </main>
 
     <!-- =====================================================================
-         ANTIQUE PARCHMENT FOLIO MODALS (How to Play, Settings, Credits)
+         BOTTOM GAME CONTROL BAR — Visible during gameplay
+         ===================================================================== -->
+    <footer class="game-controls-bar" id="game-controls-bar" aria-label="Game controls">
+      <div class="controls-tray">
+        <button type="button" id="ctrl-pause" class="ctrl-btn">
+          <svg class="ctrl-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor" />
+            <rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor" />
+          </svg>
+          <span id="ctrl-pause-label">Pause</span>
+        </button>
+
+        <button type="button" id="ctrl-reset" class="ctrl-btn">
+          <svg class="ctrl-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 12a8 8 0 1 0 2.3-5.6L4 8.7M4 4v4.7h4.7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span>Reset</span>
+        </button>
+
+        <button type="button" id="ctrl-hint" class="ctrl-btn">
+          <svg class="ctrl-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.5" />
+            <path d="M12 8v5M12 16.2h.01" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+          </svg>
+          <span>Inspect</span>
+        </button>
+
+        <button type="button" id="ctrl-menu" class="ctrl-btn ctrl-btn--subtle">
+          <svg class="ctrl-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span>Main Menu</span>
+        </button>
+      </div>
+      <p class="controls-hint" id="hint-text">Space to pause &middot; R to reset &middot; Esc for menu</p>
+    </footer>
+
+    <!-- =====================================================================
+         ANTIQUE PARCHMENT FOLIO MODALS
          ===================================================================== -->
     <div class="modal-backdrop" id="modal-backdrop" hidden aria-hidden="true">
-      <!-- How to Play Folio -->
-      <section
-        class="folio-modal"
-        id="modal-howto"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="howto-title"
-        hidden
-      >
+      <section class="folio-modal" id="modal-howto" role="dialog" aria-modal="true" aria-labelledby="howto-title" hidden>
         <div class="folio-corner folio-corner--tl" aria-hidden="true"></div>
         <div class="folio-corner folio-corner--tr" aria-hidden="true"></div>
         <div class="folio-corner folio-corner--bl" aria-hidden="true"></div>
@@ -177,21 +231,11 @@
         </div>
 
         <footer class="folio-footer">
-          <button type="button" class="folio-close-btn" data-close-modal>
-            Return to Observatory
-          </button>
+          <button type="button" class="folio-close-btn" data-close-modal>Return to Observatory</button>
         </footer>
       </section>
 
-      <!-- Settings Folio -->
-      <section
-        class="folio-modal"
-        id="modal-settings"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="settings-title"
-        hidden
-      >
+      <section class="folio-modal" id="modal-settings" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
         <div class="folio-corner folio-corner--tl" aria-hidden="true"></div>
         <div class="folio-corner folio-corner--tr" aria-hidden="true"></div>
         <div class="folio-corner folio-corner--bl" aria-hidden="true"></div>
@@ -243,33 +287,16 @@
               <strong>Observatory Chimes</strong>
               <small>Master audio volume (upcoming phase)</small>
             </span>
-            <input
-              id="setting-audio"
-              class="folio-range"
-              type="range"
-              min="0"
-              max="100"
-              value="75"
-            />
+            <input id="setting-audio" class="folio-range" type="range" min="0" max="100" value="75" />
           </label>
         </div>
 
         <footer class="folio-footer">
-          <button type="button" class="folio-close-btn" data-close-modal>
-            Save &amp; Return
-          </button>
+          <button type="button" class="folio-close-btn" data-close-modal>Save &amp; Return</button>
         </footer>
       </section>
 
-      <!-- Credits Folio -->
-      <section
-        class="folio-modal"
-        id="modal-credits"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="credits-title"
-        hidden
-      >
+      <section class="folio-modal" id="modal-credits" role="dialog" aria-modal="true" aria-labelledby="credits-title" hidden>
         <div class="folio-corner folio-corner--tl" aria-hidden="true"></div>
         <div class="folio-corner folio-corner--tr" aria-hidden="true"></div>
         <div class="folio-corner folio-corner--bl" aria-hidden="true"></div>
@@ -299,17 +326,10 @@
         </div>
 
         <footer class="folio-footer">
-          <button type="button" class="folio-close-btn" data-close-modal>
-            Close Folio
-          </button>
+          <button type="button" class="folio-close-btn" data-close-modal>Close Folio</button>
         </footer>
       </section>
     </div>
-
-    <!-- Subtle footer hint -->
-    <footer class="hud-bottom" aria-label="Observatory notes">
-      <span id="hint-text">Main Menu &middot; Move cursor to inspect the star-wheel</span>
-    </footer>
   </div>
 
   <script src="game.js" defer></script>
