@@ -42,7 +42,7 @@
 
   const CONFIG = Object.freeze({
     title: 'Parchment Planisphere',
-    phaseLabel: 'Phase 13 — Level 3: The Hidden Zodiac',
+    phaseLabel: 'Phase 14 — Level 4: The Shattered Heavens',
     maxDeltaSeconds: 0.05,
     maxDpr: 2,
     ambientStarCount: 96,
@@ -1165,6 +1165,7 @@
         }
 
         if (activeTheme.orbitRings) {
+          ctx.save();
           ctx.translate(focusX, focusY);
           const tilts = [-0.42, 0.34];
           for (let i = 0; i < tilts.length; i++) {
@@ -1187,9 +1188,11 @@
             });
             ctx.restore();
           }
+          ctx.restore();
         }
 
         if (activeTheme.zodiacWheel) {
+          ctx.save();
           ctx.translate(focusX, focusY);
           ctx.rotate(this.elapsed * 0.018);
           const wheelR = Math.max(focusRadius * 1.62, Math.min(width, height) * 0.43);
@@ -1227,6 +1230,56 @@
             ctx.fillStyle = h % 2 === 0 ? 'rgba(242, 212, 121, 0.34)' : 'rgba(216, 180, 254, 0.28)';
             ctx.fillText(ROMAN_NUMERALS[h], labelPos.x, labelPos.y);
           }
+          ctx.restore();
+        }
+
+        if (activeTheme.shattered) {
+          ctx.save();
+          ctx.translate(focusX, focusY);
+          const riftPulse = 0.55 + 0.45 * Math.sin(this.elapsed * 2.4);
+
+          // Luminous shattered celestial fault-lines radiating across the heavens
+          for (let f = 0; f < 7; f++) {
+            const baseA = (f / 7) * MathUtils.TAU + 0.22;
+            const p1 = MathUtils.polarToCartesian(0, 0, span * 0.18, baseA);
+            const p2 = MathUtils.polarToCartesian(0, 0, span * 0.36, baseA + 0.08 * (f % 2 ? 1 : -1));
+            const p3 = MathUtils.polarToCartesian(0, 0, span * 0.62, baseA - 0.05 * (f % 2 ? 1 : -1));
+
+            ctx.strokeStyle =
+              f % 2 === 0
+                ? `rgba(244, 114, 182, ${(0.18 + 0.16 * riftPulse).toFixed(3)})`
+                : `rgba(56, 189, 248, ${(0.2 + 0.18 * riftPulse).toFixed(3)})`;
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.moveTo(p1.x, p1.y);
+            ctx.lineTo(p2.x, p2.y);
+            ctx.lineTo(p3.x, p3.y);
+            ctx.stroke();
+
+            DrawUtils.drawStarSparkle(
+              ctx,
+              p2.x,
+              p2.y,
+              2.8,
+              0.45 + 0.4 * riftPulse,
+              f % 2 === 0 ? PALETTE.portalCyan : PALETTE.goldBright
+            );
+          }
+
+          // Dramatic drifting meteor streaks across the shattered sky
+          for (let m = 0; m < 4; m++) {
+            const cycle = ((this.elapsed * (0.28 + m * 0.06) + m * 0.27) % 1);
+            const fade = Math.sin(cycle * Math.PI);
+            const startX = -span * 0.48 + cycle * span * 0.96;
+            const startY = (-0.34 + m * 0.21) * height + cycle * span * 0.18;
+            ctx.strokeStyle = `rgba(242, 212, 121, ${(fade * 0.65).toFixed(3)})`;
+            ctx.lineWidth = 1.8;
+            ctx.beginPath();
+            ctx.moveTo(startX, startY);
+            ctx.lineTo(startX - 38, startY - 11);
+            ctx.stroke();
+          }
+          ctx.restore();
         }
         ctx.restore();
       }
@@ -2056,7 +2109,10 @@
       );
 
       // Emitter prism nodes feeding active Mirror Panels
-      if (StarWheel.isLayerActive('outer') && MirrorPanels.isPanelActive('M2')) {
+      if (
+        StarWheel.isLayerActive('outer') &&
+        (MirrorPanels.isPanelActive('M2') || MirrorPanels.isPanelActive('M4'))
+      ) {
         this.drawEmitterNode(ctx, cx, cy, glyphRadius, layerOuter.angle);
         this.drawEmitterNode(ctx, cx, cy, glyphRadius, layerOuter.angle + Math.PI);
       }
@@ -2494,6 +2550,7 @@
         sourceRing: 'middle',
         emitterOffsets: [-Math.PI / 6, (5 * Math.PI) / 6],
         initialNormal: Math.PI / 2, // 90°
+        defaultTargetNormal: Math.PI, // 180°
         targetNormal: Math.PI, // 180°
         switchOffset: { rx: 1.15, ry: -0.28 },
         angle: Math.PI / 2,
@@ -2518,6 +2575,7 @@
         sourceRing: 'outer',
         emitterOffsets: [0, Math.PI],
         initialNormal: Math.PI / 2, // 90°
+        defaultTargetNormal: Math.PI, // 180°
         targetNormal: Math.PI, // 180°
         switchOffset: { rx: 1.15, ry: 0.28 },
         angle: Math.PI / 2,
@@ -2542,6 +2600,7 @@
         sourceRing: 'middle',
         emitterOffsets: [-Math.PI / 6, (5 * Math.PI) / 6],
         initialNormal: (3 * Math.PI) / 2, // 270°
+        defaultTargetNormal: 0, // 0°
         targetNormal: 0, // 0°
         switchOffset: { rx: -1.15, ry: 0.28 },
         angle: (3 * Math.PI) / 2,
@@ -2566,6 +2625,7 @@
         sourceRing: 'outer',
         emitterOffsets: [0, Math.PI],
         initialNormal: (7 * Math.PI) / 4, // 315°
+        defaultTargetNormal: 0, // 0°
         targetNormal: 0, // 0°
         switchOffset: { rx: -1.15, ry: -0.28 },
         angle: (7 * Math.PI) / 4,
@@ -2617,9 +2677,16 @@
         ...(options && options.mirrorLinks ? options.mirrorLinks : {}),
       };
       const sourceOverrides = options && options.sourceRings ? options.sourceRings : {};
+      const targetOverrides = options && options.targetNormals ? options.targetNormals : {};
       for (let i = 0; i < this.panels.length; i++) {
         const p = this.panels[i];
         p.sourceRing = sourceOverrides[p.id] || p.defaultSourceRing || p.sourceRing;
+        p.targetNormal =
+          targetOverrides[p.id] !== undefined
+            ? targetOverrides[p.id]
+            : p.defaultTargetNormal !== undefined
+              ? p.defaultTargetNormal
+              : p.targetNormal;
         const startAngle =
           startNormals && startNormals[i] !== undefined ? startNormals[i] : p.initialNormal;
         p.angle = startAngle;
@@ -2834,16 +2901,25 @@
   const MirrorPanelRenderer = {
     renderAll(ctx, board, inkRatio = 1) {
       const active = MirrorPanels.getActivePanels();
-      const showHints = Boolean(
-        typeof LevelManager !== 'undefined' && LevelManager.getCurrentLevel()?.visualHints
-      );
+      const level = typeof LevelManager !== 'undefined' ? LevelManager.getCurrentLevel() : null;
+      const showAllHints = Boolean(level && level.visualHints);
+      const sessionHint =
+        typeof GameApp !== 'undefined' &&
+        GameApp.state &&
+        GameApp.state.session &&
+        GameApp.state.session.hintActiveTimer > 0
+          ? GameApp.state.session.activeHintInfo
+          : null;
       for (let i = 0; i < active.length; i++) {
         const panel = active[i];
         const geo = MirrorPanels.getStationGeometry(panel, board);
 
         this.renderConduit(ctx, panel, geo, board);
         this.renderConstellationBeam(ctx, panel, geo, board);
-        if (showHints && !panel.isAligned) {
+        const showPanelHint =
+          !panel.isAligned &&
+          (showAllHints || (sessionHint && sessionHint.mirrorId === panel.id));
+        if (showPanelHint) {
           this.renderVisualHints(ctx, panel, geo);
         }
         this.renderReceptor(ctx, panel, geo, board, inkRatio);
@@ -3431,6 +3507,131 @@
         [1, 3],
       ],
     },
+    {
+      id: 'andromeda',
+      name: 'Andromeda',
+      latinTitle: 'The Chained Maiden',
+      mirrorId: 'M1',
+      sourceRing: 'middle',
+      catalogDefault: false,
+      stars: [
+        { x: -0.7, y: 0.42 },
+        { x: -0.34, y: 0.16, major: true },
+        { x: 0.02, y: -0.08, major: true },
+        { x: 0.42, y: -0.36 },
+        { x: 0.72, y: -0.58, major: true },
+        { x: -0.46, y: -0.26 },
+        { x: -0.1, y: -0.48 },
+        { x: 0.24, y: 0.28 },
+        { x: 0.56, y: 0.52 },
+      ],
+      edges: [
+        [0, 1],
+        [1, 2],
+        [2, 3],
+        [3, 4],
+        [1, 5],
+        [5, 6],
+        [6, 2],
+        [2, 7],
+        [7, 8],
+      ],
+    },
+    {
+      id: 'pegasus',
+      name: 'Pegasus',
+      latinTitle: 'The Winged Constellation',
+      mirrorId: 'M2',
+      sourceRing: 'outer',
+      catalogDefault: false,
+      stars: [
+        { x: -0.34, y: -0.34, major: true },
+        { x: 0.28, y: -0.34, major: true },
+        { x: 0.28, y: 0.28, major: true },
+        { x: -0.34, y: 0.28, major: true },
+        { x: -0.68, y: -0.58 },
+        { x: -0.74, y: -0.22 },
+        { x: 0.62, y: -0.56 },
+        { x: 0.72, y: -0.16 },
+        { x: 0.54, y: 0.62 },
+        { x: -0.58, y: 0.62 },
+      ],
+      edges: [
+        [0, 1],
+        [1, 2],
+        [2, 3],
+        [3, 0],
+        [0, 4],
+        [4, 5],
+        [5, 3],
+        [1, 6],
+        [6, 7],
+        [2, 8],
+        [3, 9],
+      ],
+    },
+    {
+      id: 'perseus',
+      name: 'Perseus',
+      latinTitle: 'Champion of the Rift',
+      mirrorId: 'M3',
+      sourceRing: 'inner',
+      catalogDefault: false,
+      stars: [
+        { x: 0.04, y: -0.7, major: true },
+        { x: -0.18, y: -0.32 },
+        { x: 0.04, y: 0.02, major: true },
+        { x: 0.26, y: -0.24 },
+        { x: 0.58, y: -0.44 },
+        { x: -0.48, y: 0.28 },
+        { x: -0.72, y: 0.58 },
+        { x: 0.38, y: 0.38, major: true },
+        { x: 0.56, y: 0.66 },
+      ],
+      edges: [
+        [0, 1],
+        [1, 2],
+        [2, 3],
+        [3, 4],
+        [2, 5],
+        [5, 6],
+        [2, 7],
+        [7, 8],
+        [1, 3],
+      ],
+    },
+    {
+      id: 'hydra',
+      name: 'Hydra',
+      latinTitle: 'The Shattered Serpent',
+      mirrorId: 'M4',
+      sourceRing: 'outer',
+      catalogDefault: false,
+      stars: [
+        { x: -0.74, y: -0.16, major: true },
+        { x: -0.56, y: -0.44 },
+        { x: -0.32, y: -0.24 },
+        { x: -0.52, y: 0.06 },
+        { x: -0.12, y: 0.14, major: true },
+        { x: 0.14, y: -0.18 },
+        { x: 0.36, y: 0.26, major: true },
+        { x: 0.58, y: -0.06 },
+        { x: 0.72, y: 0.36 },
+        { x: 0.44, y: 0.62 },
+      ],
+      edges: [
+        [0, 1],
+        [1, 2],
+        [2, 3],
+        [3, 0],
+        [3, 4],
+        [4, 5],
+        [5, 6],
+        [6, 7],
+        [7, 8],
+        [6, 9],
+      ],
+    },
   ];
 
   const ConstellationSystem = {
@@ -4007,6 +4208,53 @@
           footerText: 'ARCANUM ZODIACALE  ◆  CAELUM REVELATUM',
         },
       },
+      {
+        id: 'level-4-shattered',
+        roman: 'IV',
+        label: 'IV · Shattered',
+        title: 'Level 4: The Shattered Heavens',
+        inkSeconds: 90,
+        inkDrainMultiplier: 1.5,
+        maxHints: 2,
+        wheelStart: { outer: MathUtils.TAU / 3, middle: MathUtils.TAU / 4, inner: -MathUtils.TAU / 3 },
+        mirrorStarts: [Math.PI / 2, (7 * Math.PI) / 4, (3 * Math.PI) / 2, Math.PI],
+        activeWheelIds: ['outer', 'middle', 'inner'],
+        activeMirrorIds: ['M1', 'M2', 'M3', 'M4'],
+        mirrorLinks: {
+          M1: ['M2', 'M4'],
+          M2: ['M1'],
+          M3: ['M3', 'M2'],
+          M4: ['M4'],
+        },
+        mirrorSourceRings: {
+          M1: 'middle',
+          M2: 'outer',
+          M3: 'inner',
+          M4: 'outer',
+        },
+        mirrorTargets: {
+          M1: (5 * Math.PI) / 4, // 225°
+          M2: (3 * Math.PI) / 4, // 135°
+          M3: Math.PI / 4, // 45°
+          M4: (7 * Math.PI) / 4, // 315°
+        },
+        activeConstellations: ['andromeda', 'pegasus', 'perseus', 'hydra'],
+        hiddenConstellations: true,
+        isTutorial: false,
+        visualHints: false,
+        theme: {
+          id: 'shattered',
+          shattered: true,
+          skyStops: ['#2e1529', '#191032', '#050510'],
+          accentGlow: 'rgba(244, 114, 182, 0.19)',
+          secondaryGlow: 'rgba(56, 189, 248, 0.2)',
+          orbitRings: true,
+          boardWash: 'rgba(186, 152, 224, 0.16)',
+          headerLeft: 'FOLIO IV · CAELUM FRACTUM',
+          headerRight: 'RIFT IV · CDL° / CCXXV°',
+          footerText: 'FRACTURA CAELESTIS  ◆  ULTIMA HARMONIA',
+        },
+      },
     ],
     currentIndex: 0,
     completedLevelIds: new Set(),
@@ -4320,12 +4568,21 @@
   const TutorialGuide = {
     getStepInfo(state) {
       const level = LevelManager.getCurrentLevel();
+      if (!level || !state || state.mode !== GAME_STATES.ACTIVE) {
+        return null;
+      }
+
       if (
-        !level ||
-        (!level.isTutorial && !level.visualHints) ||
-        !state ||
-        state.mode !== GAME_STATES.ACTIVE
+        !level.isTutorial &&
+        !level.visualHints &&
+        state.session &&
+        state.session.hintActiveTimer > 0 &&
+        state.session.activeHintInfo
       ) {
+        return state.session.activeHintInfo;
+      }
+
+      if (!level.isTutorial && !level.visualHints) {
         return null;
       }
 
@@ -4438,8 +4695,14 @@
           lineWidth: 2,
           dash: [7, 5],
         });
+      } else if (info.target === 'inner') {
+        DrawUtils.drawCircle(ctx, cx, cy, puzzleRadius * (0.3 + 0.02 * pulse), {
+          stroke: `rgba(244, 114, 182, ${(0.4 + 0.42 * pulse).toFixed(3)})`,
+          lineWidth: 2,
+          dash: [5, 4],
+        });
       } else if (info.target === 'switch') {
-        const panel = MirrorPanels.getById(info.mirrorId || 'M1');
+        const panel = MirrorPanels.getById(info.switchId || info.mirrorId || 'M1');
         if (panel) {
           const geom = MirrorPanels.getStationGeometry(panel, board);
           DrawUtils.drawCircle(
@@ -4517,6 +4780,7 @@
       MirrorPanels.reset(level.mirrorStarts, level.activeMirrorIds, {
         sourceRings: level.mirrorSourceRings,
         mirrorLinks: level.mirrorLinks,
+        targetNormals: level.mirrorTargets,
       });
       ConstellationSystem.reset(level.activeConstellations, {
         hiddenConstellations: Boolean(level.hiddenConstellations),
@@ -4533,9 +4797,81 @@
         state.session.totalSteps = ConstellationSystem.entries.length;
         state.session.chartCompleted = false;
         state.session.portalUnlocked = false;
+        state.session.hintsMax = level.maxHints || 0;
+        state.session.hintsRemaining = level.maxHints || 0;
+        state.session.hintActiveTimer = 0;
+        state.session.activeHintInfo = null;
       }
       this.updateStatusReadout(state);
       HudController.sync(state);
+    },
+
+    triggerLimitedHint(state) {
+      if (!state || state.mode !== GAME_STATES.ACTIVE || !state.session) return false;
+      if (state.session.hintsMax <= 0) return false;
+      if (state.session.hintsRemaining <= 0) {
+        GameApp.setStatusText('No Hints Remaining');
+        this.lastStatusLabel = '';
+        return false;
+      }
+
+      let nextHint = null;
+      if (SkyPortal.isUnlocked) {
+        nextHint = {
+          title: `Limited Hint (${state.session.hintsRemaining - 1} left) · Portal Ready`,
+          hint: 'All shattered constellations harmonized! Click the glowing Sky Portal.',
+          target: 'portal',
+          isHint: true,
+        };
+      } else {
+        const active = MirrorPanels.getActivePanels();
+        for (let i = 0; i < active.length; i++) {
+          const p = active[i];
+          if (p.isAligned) continue;
+          if (!p.wheelAligned) {
+            const ringNames = {
+              outer: 'Outer Ring',
+              middle: 'Middle Ring',
+              inner: 'Inner Rete',
+            };
+            nextHint = {
+              title: `Limited Hint (${state.session.hintsRemaining - 1} left) · Mirror ${p.roman}`,
+              hint: `Rotate ${ringNames[p.sourceRing] || p.sourceRing} to align starlight onto Mirror ${p.roman}.`,
+              target: p.sourceRing,
+              mirrorId: p.id,
+              isHint: true,
+            };
+          } else {
+            const targetDeg = String(
+              Math.round((MathUtils.normalizeAngle(p.targetNormal) * 180) / Math.PI) % 360
+            ).padStart(3, '0');
+            const feedingPanels = MirrorPanels.getActivePanels().filter((sw) =>
+              MirrorPanels.getSwitchTargets(sw.id).some((t) => t.id === p.id)
+            );
+            const feedingSwitches = feedingPanels.map((sw) => `SW ${sw.roman}`).join(' / ');
+            nextHint = {
+              title: `Limited Hint (${state.session.hintsRemaining - 1} left) · Mirror ${p.roman} → ${targetDeg}°`,
+              hint: `Use ${feedingSwitches} (45° steps) to orient Mirror ${p.roman} to the blue tick (${targetDeg}°).`,
+              target: 'switch',
+              mirrorId: p.id,
+              switchId: feedingPanels[0] ? feedingPanels[0].id : p.id,
+              isHint: true,
+            };
+          }
+          break;
+        }
+      }
+
+      if (!nextHint) return false;
+      state.session.hintsRemaining -= 1;
+      state.session.hintActiveTimer = 7.0;
+      state.session.activeHintInfo = nextHint;
+      this.triggerInspectPulse();
+      SoundEngine.playMirrorLock();
+      GameApp.setStatusText(`Hint Revealed · ${state.session.hintsRemaining} left`);
+      this.lastStatusLabel = '';
+      HudController.sync(state);
+      return true;
     },
 
     getInkRatio(state) {
@@ -4849,6 +5185,8 @@
             if (targetMirror) {
               this.triggerSwitchToggle(targetMirror.id);
             }
+          } else if (action.code === 'KeyH') {
+            this.triggerLimitedHint(state);
           }
         }
       }
@@ -4913,9 +5251,17 @@
           SoundEngine.playVictoryFanfare();
           GameApp.setMode(GAME_STATES.VICTORY);
         } else if (state.session && !state.session.chartCompleted) {
-          // Gradual urgency: ink evaporates slightly faster as marginalia fades
+          if (state.session.hintActiveTimer > 0) {
+            state.session.hintActiveTimer = Math.max(0, state.session.hintActiveTimer - dt);
+            if (state.session.hintActiveTimer <= 0) {
+              state.session.activeHintInfo = null;
+            }
+          }
+
+          // Gradual urgency: ink evaporates faster as marginalia fades & on higher charts
           const ratio = this.getInkRatio(state);
-          const drainRate = ratio > 0.55 ? 1 : ratio > 0.25 ? 1.15 : 1.3;
+          const levelDrain = LevelManager.getCurrentLevel()?.inkDrainMultiplier || 1;
+          const drainRate = (ratio > 0.55 ? 1 : ratio > 0.25 ? 1.15 : 1.3) * levelDrain;
           state.session.inkRemaining = Math.max(0, state.session.inkRemaining - dt * drainRate);
 
           if (state.session.inkRemaining <= 0) {
@@ -5167,6 +5513,8 @@
         ctrlRotateCw: document.getElementById('ctrl-rotate-cw'),
         ctrlPause: document.getElementById('ctrl-pause'),
         ctrlPauseLabel: document.getElementById('ctrl-pause-label'),
+        ctrlHint: document.getElementById('ctrl-hint'),
+        ctrlHintLabel: document.getElementById('ctrl-hint-label'),
         ctrlReset: document.getElementById('ctrl-reset'),
         ctrlMenu: document.getElementById('ctrl-menu'),
       };
@@ -5185,6 +5533,11 @@
             StarWheel.stepRotate(StarWheel.selectedLayerId, 1);
             GameBoardScene.updateStatusReadout(game.state);
           }
+        });
+      }
+      if (this.dom.ctrlHint) {
+        this.dom.ctrlHint.addEventListener('click', () => {
+          GameBoardScene.triggerLimitedHint(game.state);
         });
       }
       if (this.dom.ctrlPause) {
@@ -5260,6 +5613,19 @@
       if (this.dom.ctrlPauseLabel) {
         this.dom.ctrlPauseLabel.textContent =
           state.mode === GAME_STATES.PAUSED ? 'Resume' : 'Pause';
+      }
+
+      if (this.dom.ctrlHint) {
+        const hasLimitedHints = (session.hintsMax || 0) > 0;
+        this.dom.ctrlHint.hidden = !hasLimitedHints;
+        if (hasLimitedHints) {
+          const left = session.hintsRemaining || 0;
+          this.dom.ctrlHint.disabled =
+            left <= 0 || state.mode !== GAME_STATES.ACTIVE || session.chartCompleted;
+          if (this.dom.ctrlHintLabel) {
+            this.dom.ctrlHintLabel.textContent = `Hint (${left})`;
+          }
+        }
       }
     },
   };

@@ -350,6 +350,23 @@ body {
   transform: translateY(0);
 }
 
+.ctrl-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+.ctrl-btn--hint {
+  border-color: rgba(96, 165, 250, 0.56);
+  background: linear-gradient(180deg, rgba(30, 48, 92, 0.94) 0%, rgba(15, 24, 58, 0.98) 100%);
+  color: #dbeafe;
+}
+
+.ctrl-btn--hint[hidden] {
+  display: none;
+}
+
 .ctrl-btn:focus-visible {
   outline: 2px solid var(--color-gold-bright);
   outline-offset: 2px;
