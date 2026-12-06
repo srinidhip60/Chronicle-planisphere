@@ -42,7 +42,7 @@
 
   const CONFIG = Object.freeze({
     title: 'Parchment Planisphere',
-    phaseLabel: 'Phase 14 — Level 4: The Shattered Heavens',
+    phaseLabel: 'Phase 15 — Level 5: The Grand Planisphere',
     maxDeltaSeconds: 0.05,
     maxDpr: 2,
     ambientStarCount: 96,
@@ -1992,6 +1992,36 @@
       DrawUtils.drawCircle(ctx, cx, cy, Math.max(1.8, hubR * 0.08), {
         fill: PALETTE.navyDeep,
       });
+
+      // Level 5 Grand Keystone Alignment indicator on Central Compass Hub
+      const curLevel = typeof LevelManager !== 'undefined' ? LevelManager.getCurrentLevel() : null;
+      if (curLevel && curLevel.requiresHubAlignment) {
+        const targetAngle = curLevel.hubTargetAngle || 0;
+        const aligned =
+          !StarWheel.layers.hub.isSnapping &&
+          Math.abs(MathUtils.wrapAngleDelta(rotation - targetAngle)) < 0.08;
+
+        // Stationary keystone socket on outer hub bezel
+        const socketPos = MathUtils.polarToCartesian(cx, cy, hubR, targetAngle - Math.PI / 2);
+        DrawUtils.drawCircle(ctx, socketPos.x, socketPos.y, Math.max(3, hubR * 0.14), {
+          fill: aligned ? PALETTE.portalCyan : '#111b36',
+          stroke: aligned ? PALETTE.goldBright : PALETTE.gold,
+          lineWidth: 1.4,
+        });
+
+        // Rotating keystone pointer tip on compass rose
+        const tipPos = MathUtils.polarToCartesian(
+          cx,
+          cy,
+          hubR * 0.84,
+          rotation - Math.PI / 2
+        );
+        DrawUtils.drawCircle(ctx, tipPos.x, tipPos.y, Math.max(2.6, hubR * 0.12), {
+          fill: aligned ? PALETTE.goldBright : PALETTE.portalCyan,
+          stroke: PALETTE.navyDeep,
+          lineWidth: 1,
+        });
+      }
     },
 
     render(ctx, cx, cy, radius, wheel, pulseWave = 0) {
@@ -3632,6 +3662,134 @@
         [6, 9],
       ],
     },
+    {
+      id: 'corona',
+      name: 'Corona Borealis',
+      latinTitle: 'The Imperial Crown',
+      mirrorId: 'M1',
+      sourceRing: 'middle',
+      catalogDefault: false,
+      stars: [
+        { x: -0.68, y: -0.06, major: true },
+        { x: -0.52, y: 0.34 },
+        { x: -0.22, y: 0.56 },
+        { x: 0.02, y: 0.62, major: true },
+        { x: 0.28, y: 0.54 },
+        { x: 0.56, y: 0.3 },
+        { x: 0.68, y: -0.1, major: true },
+        { x: 0.02, y: -0.46, major: true },
+        { x: 0, y: 0.06 },
+      ],
+      edges: [
+        [0, 1],
+        [1, 2],
+        [2, 3],
+        [3, 4],
+        [4, 5],
+        [5, 6],
+        [0, 7],
+        [7, 6],
+        [7, 8],
+        [8, 3],
+      ],
+    },
+    {
+      id: 'auriga',
+      name: 'Auriga',
+      latinTitle: 'The Celestial Charioteer',
+      mirrorId: 'M2',
+      sourceRing: 'outer',
+      catalogDefault: false,
+      stars: [
+        { x: -0.16, y: -0.66, major: true },
+        { x: -0.58, y: -0.18 },
+        { x: -0.44, y: 0.44, major: true },
+        { x: 0.16, y: 0.62 },
+        { x: 0.58, y: 0.2 },
+        { x: 0.46, y: -0.38, major: true },
+        { x: -0.04, y: -0.06 },
+        { x: -0.32, y: -0.36 },
+        { x: 0.28, y: 0.02 },
+      ],
+      edges: [
+        [0, 1],
+        [1, 2],
+        [2, 3],
+        [3, 4],
+        [4, 5],
+        [5, 0],
+        [0, 7],
+        [7, 6],
+        [6, 8],
+        [8, 4],
+      ],
+    },
+    {
+      id: 'centaurus',
+      name: 'Centaurus',
+      latinTitle: 'Guardian of the Vault',
+      mirrorId: 'M3',
+      sourceRing: 'inner',
+      catalogDefault: false,
+      stars: [
+        { x: 0.04, y: -0.68, major: true },
+        { x: -0.22, y: -0.24 },
+        { x: 0.26, y: -0.22 },
+        { x: -0.04, y: 0.14, major: true },
+        { x: -0.52, y: 0.04 },
+        { x: -0.68, y: 0.48 },
+        { x: 0.44, y: 0.18 },
+        { x: 0.68, y: 0.54, major: true },
+        { x: 0.12, y: 0.62 },
+        { x: -0.24, y: 0.58 },
+      ],
+      edges: [
+        [0, 1],
+        [0, 2],
+        [1, 2],
+        [1, 3],
+        [2, 3],
+        [1, 4],
+        [4, 5],
+        [3, 6],
+        [6, 7],
+        [3, 8],
+        [3, 9],
+      ],
+    },
+    {
+      id: 'phoenix',
+      name: 'Phoenix',
+      latinTitle: 'The Eternal Starbird',
+      mirrorId: 'M4',
+      sourceRing: 'outer',
+      catalogDefault: false,
+      stars: [
+        { x: 0, y: -0.68, major: true },
+        { x: -0.14, y: -0.22 },
+        { x: 0.14, y: -0.22 },
+        { x: -0.72, y: -0.34, major: true },
+        { x: -0.44, y: 0.04 },
+        { x: 0.72, y: -0.34, major: true },
+        { x: 0.44, y: 0.04 },
+        { x: 0, y: 0.24, major: true },
+        { x: -0.24, y: 0.66 },
+        { x: 0.24, y: 0.66 },
+      ],
+      edges: [
+        [0, 1],
+        [0, 2],
+        [1, 2],
+        [1, 4],
+        [4, 3],
+        [2, 6],
+        [6, 5],
+        [4, 7],
+        [6, 7],
+        [7, 8],
+        [7, 9],
+      ],
+    },
   ];
 
   const ConstellationSystem = {
@@ -4255,6 +4413,62 @@
           footerText: 'FRACTURA CAELESTIS  ◆  ULTIMA HARMONIA',
         },
       },
+      {
+        id: 'level-5-grand',
+        roman: 'V',
+        label: 'V · Grand',
+        title: 'Level 5: The Grand Planisphere',
+        inkSeconds: 60,
+        inkDrainMultiplier: 1.1,
+        maxHints: 1,
+        wheelStart: {
+          outer: Math.PI,
+          middle: (5 * Math.PI) / 6,
+          inner: MathUtils.TAU / 6,
+          hub: Math.PI,
+        },
+        mirrorStarts: [0, (3 * Math.PI) / 2, (3 * Math.PI) / 4, Math.PI / 2],
+        activeWheelIds: ['outer', 'middle', 'inner'],
+        activeMirrorIds: ['M1', 'M2', 'M3', 'M4'],
+        mirrorLinks: {
+          M1: ['M2'],
+          M2: ['M1', 'M2'],
+          M3: ['M3', 'M2'],
+          M4: ['M4', 'M1'],
+        },
+        mirrorSourceRings: {
+          M1: 'middle',
+          M2: 'outer',
+          M3: 'inner',
+          M4: 'outer',
+        },
+        mirrorTargets: {
+          M1: Math.PI, // 180°
+          M2: (3 * Math.PI) / 4, // 135°
+          M3: Math.PI / 4, // 45°
+          M4: (7 * Math.PI) / 4, // 315°
+        },
+        requiresHubAlignment: true,
+        hubTargetAngle: 0,
+        activeConstellations: ['corona', 'auriga', 'centaurus', 'phoenix'],
+        hiddenConstellations: true,
+        isTutorial: false,
+        visualHints: false,
+        isFinale: true,
+        theme: {
+          id: 'grand',
+          shattered: true,
+          zodiacWheel: true,
+          skyStops: ['#251c48', '#11163a', '#040510'],
+          accentGlow: 'rgba(242, 212, 121, 0.22)',
+          secondaryGlow: 'rgba(96, 165, 250, 0.22)',
+          orbitRings: true,
+          boardWash: 'rgba(222, 198, 134, 0.16)',
+          headerLeft: 'FOLIO V · PLANISPHAERIUM MAGNUM',
+          headerRight: 'HARMONIA UNIVERSA · CCCLX°',
+          footerText: 'OPUS MAGNUM CAELESTE  ◆  PORTA AETERNITATIS',
+        },
+      },
     ],
     currentIndex: 0,
     completedLevelIds: new Set(),
@@ -4427,12 +4641,14 @@
       this.elapsed += dt;
 
       if (this.state === 'opening') {
-        this.openProgress = Math.min(1, this.openProgress + dt / 0.95);
+        const openDur = LevelManager.getCurrentLevel()?.isFinale ? 1.45 : 0.95;
+        this.openProgress = Math.min(1, this.openProgress + dt / openDur);
         if (this.openProgress >= 1) {
           this.state = 'open';
         }
       } else if (this.state === 'entering') {
-        this.enterProgress = Math.min(1, this.enterProgress + dt / 0.85);
+        const enterDur = LevelManager.getCurrentLevel()?.isFinale ? 1.65 : 0.85;
+        this.enterProgress = Math.min(1, this.enterProgress + dt / enterDur);
         if (this.enterProgress >= 1) {
           this.state = 'entered';
           return { completedEntry: true };
@@ -4457,22 +4673,80 @@
         return;
       }
 
+      const currentLevel = LevelManager.getCurrentLevel();
+      const isFinale = Boolean(currentLevel && currentLevel.isFinale);
       const easeOpen = 1 - Math.pow(1 - SkyPortal.openProgress, 3);
       const easeEnter = SkyPortal.enterProgress * SkyPortal.enterProgress;
-      const baseR = puzzleRadius * 0.38 * easeOpen;
-      const portalR = baseR * (1 + easeEnter * 1.85);
+      const baseR = puzzleRadius * (isFinale ? 0.43 : 0.38) * easeOpen;
+      const portalR = baseR * (1 + easeEnter * (isFinale ? 2.25 : 1.85));
       const t = SkyPortal.elapsed;
 
       ctx.save();
 
+      // Epic final portal-opening corona rays & shockwave rings
+      if (isFinale && SkyPortal.state === 'opening') {
+        const burstR = puzzleRadius * (0.28 + easeOpen * 0.95);
+        ctx.save();
+        ctx.globalAlpha = MathUtils.clamp((1 - SkyPortal.openProgress) * 0.85, 0, 0.85);
+        DrawUtils.drawCircle(ctx, cx, cy, burstR, {
+          stroke: PALETTE.goldBright,
+          lineWidth: 2.6,
+        });
+        DrawUtils.drawCircle(ctx, cx, cy, burstR * 0.72, {
+          stroke: PALETTE.portalCyan,
+          lineWidth: 1.8,
+          dash: [5, 5],
+        });
+        for (let ray = 0; ray < 12; ray++) {
+          const ra = t * 0.85 + (ray / 12) * MathUtils.TAU;
+          const pIn = MathUtils.polarToCartesian(cx, cy, portalR * 0.8, ra);
+          const pOut = MathUtils.polarToCartesian(cx, cy, burstR * 1.12, ra);
+          ctx.strokeStyle = ray % 2 === 0 ? PALETTE.goldBright : PALETTE.portalCyan;
+          ctx.lineWidth = ray % 2 === 0 ? 1.8 : 1.2;
+          ctx.beginPath();
+          ctx.moveTo(pIn.x, pIn.y);
+          ctx.lineTo(pOut.x, pOut.y);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
       // 1. Outer golden & celestial-blue radiant aura
-      const auraR = portalR * 1.65;
+      const auraR = portalR * (isFinale ? 1.95 : 1.65);
       const aura = ctx.createRadialGradient(cx, cy, portalR * 0.15, cx, cy, auraR);
-      aura.addColorStop(0, 'rgba(250, 246, 237, 0.92)');
-      aura.addColorStop(0.32, 'rgba(96, 165, 250, 0.72)');
-      aura.addColorStop(0.65, 'rgba(212, 175, 55, 0.38)');
+      aura.addColorStop(0, 'rgba(250, 246, 237, 0.95)');
+      aura.addColorStop(0.32, isFinale ? 'rgba(186, 230, 253, 0.8)' : 'rgba(96, 165, 250, 0.72)');
+      aura.addColorStop(0.65, isFinale ? 'rgba(242, 212, 121, 0.48)' : 'rgba(212, 175, 55, 0.38)');
       aura.addColorStop(1, 'rgba(37, 99, 235, 0)');
       DrawUtils.drawCircle(ctx, cx, cy, auraR, { fill: aura });
+
+      // Grand Finale double counter-rotating celestial seal halos
+      if (isFinale && SkyPortal.state !== 'entering') {
+        const sealR1 = portalR * 1.18;
+        const sealR2 = portalR * 1.38;
+        DrawUtils.drawCircle(ctx, cx, cy, sealR1, {
+          stroke: 'rgba(242, 212, 121, 0.72)',
+          lineWidth: 1.5,
+          dash: [6, 4],
+        });
+        DrawUtils.drawCircle(ctx, cx, cy, sealR2, {
+          stroke: 'rgba(186, 230, 253, 0.56)',
+          lineWidth: 1.2,
+          dash: [3, 6],
+        });
+        for (let k = 0; k < 12; k++) {
+          const ka = t * (k % 2 === 0 ? 0.45 : -0.35) + (k / 12) * MathUtils.TAU;
+          const kPos = MathUtils.polarToCartesian(cx, cy, k % 2 === 0 ? sealR1 : sealR2, ka);
+          DrawUtils.drawStarSparkle(
+            ctx,
+            kPos.x,
+            kPos.y,
+            2.2,
+            0.82,
+            k % 2 === 0 ? PALETTE.goldBright : PALETTE.portalCyan
+          );
+        }
+      }
 
       // 2. Deep cosmic portal core gradient
       const coreGrad = ctx.createRadialGradient(cx, cy, 0, cx, cy, portalR);
@@ -4489,12 +4763,14 @@
       });
 
       // 3. Swirling golden and blue vortex arcs
-      for (let ring = 0; ring < 3; ring++) {
-        const ringR = portalR * (0.45 + ring * 0.22);
+      const vortexRings = isFinale ? 4 : 3;
+      for (let ring = 0; ring < vortexRings; ring++) {
+        const ringR = portalR * (isFinale ? 0.34 + ring * 0.18 : 0.45 + ring * 0.22);
         const dir = ring % 2 === 0 ? 1 : -1;
         const spin = t * (1.4 + ring * 0.55) * dir;
-        ctx.strokeStyle = ring === 1 ? 'rgba(242, 212, 121, 0.85)' : 'rgba(186, 230, 253, 0.8)';
-        ctx.lineWidth = ring === 1 ? 2 : 1.5;
+        ctx.strokeStyle =
+          ring % 2 === 1 ? 'rgba(242, 212, 121, 0.88)' : 'rgba(186, 230, 253, 0.84)';
+        ctx.lineWidth = ring === 1 ? 2.1 : 1.5;
 
         for (let seg = 0; seg < 3; seg++) {
           const a0 = spin + (seg * MathUtils.TAU) / 3;
@@ -4505,11 +4781,12 @@
       }
 
       // 4. Orbiting golden and sapphire starlight particles around portal rim
-      for (let p = 0; p < 10; p++) {
-        const orbitA = t * 1.6 + (p / 10) * MathUtils.TAU;
-        const orbitR = portalR * (0.78 + 0.14 * Math.sin(t * 3 + p));
+      const particleCount = isFinale ? 16 : 10;
+      for (let p = 0; p < particleCount; p++) {
+        const orbitA = t * (isFinale ? 1.9 : 1.6) + (p / particleCount) * MathUtils.TAU;
+        const orbitR = portalR * (0.76 + 0.16 * Math.sin(t * 3 + p));
         const pos = MathUtils.polarToCartesian(cx, cy, orbitR, orbitA);
-        DrawUtils.drawCircle(ctx, pos.x, pos.y, p % 2 === 0 ? 2.4 : 1.8, {
+        DrawUtils.drawCircle(ctx, pos.x, pos.y, p % 2 === 0 ? 2.5 : 1.85, {
           fill: p % 2 === 0 ? PALETTE.goldBright : PALETTE.portalCyan,
         });
       }
@@ -4517,44 +4794,46 @@
       // 5. Interactive gateway prompt when open and ready to enter
       if (SkyPortal.canEnter() && SkyPortal.state !== 'entering') {
         const pulse = 0.8 + 0.2 * Math.sin(t * 4);
-        const fontSize = MathUtils.clamp(Math.round(portalR * 0.22), 9, 13);
+        const fontSize = MathUtils.clamp(Math.round(portalR * (isFinale ? 0.18 : 0.22)), 9, 13);
         ctx.globalAlpha = pulse;
         ctx.font = `700 ${fontSize}px "Palatino Linotype", "Book Antiqua", Georgia, serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillStyle = PALETTE.navyDeep;
-        ctx.fillText('ENTER', cx, cy + 1);
+        ctx.fillText(isFinale ? 'GRAND PORTAL' : 'ENTER', cx, cy + 1);
       }
 
-      // 6. Celebratory celestial seal waves & ascension flare during portal entry transition
+      // 6. Celebratory celestial seal waves & epic ascension flare during portal entry transition
       if (SkyPortal.state === 'entering') {
-        const waveR = puzzleRadius * (0.3 + easeEnter * 1.18);
-        ctx.globalAlpha = MathUtils.clamp((1 - easeEnter) * 0.9, 0, 0.9);
-        DrawUtils.drawCircle(ctx, cx, cy, waveR, {
-          stroke: PALETTE.goldBright,
-          lineWidth: 2.5,
-        });
-        DrawUtils.drawCircle(ctx, cx, cy, waveR * 0.78, {
-          stroke: PALETTE.portalCyan,
-          lineWidth: 1.6,
-          dash: [6, 5],
-        });
+        const waveCount = isFinale ? 3 : 1;
+        for (let w = 0; w < waveCount; w++) {
+          const waveR = puzzleRadius * (0.3 + easeEnter * (1.18 + w * 0.24));
+          ctx.globalAlpha = MathUtils.clamp((1 - easeEnter) * (0.9 - w * 0.18), 0, 0.9);
+          DrawUtils.drawCircle(ctx, cx, cy, waveR, {
+            stroke: w % 2 === 0 ? PALETTE.goldBright : PALETTE.portalCyan,
+            lineWidth: w === 0 ? 2.6 : 1.7,
+            dash: w === 1 ? [6, 5] : undefined,
+          });
+        }
 
-        for (let r = 0; r < 8; r++) {
-          const rayAngle = t * 1.8 + (r * MathUtils.TAU) / 8;
-          const p0 = MathUtils.polarToCartesian(cx, cy, portalR * 0.55, rayAngle);
-          const p1 = MathUtils.polarToCartesian(cx, cy, waveR * 1.06, rayAngle);
+        const primaryWaveR = puzzleRadius * (0.3 + easeEnter * 1.32);
+        const rayCount = isFinale ? 12 : 8;
+        ctx.globalAlpha = MathUtils.clamp((1 - easeEnter * 0.7) * 0.92, 0, 0.92);
+        for (let r = 0; r < rayCount; r++) {
+          const rayAngle = t * 2.1 + (r * MathUtils.TAU) / rayCount;
+          const p0 = MathUtils.polarToCartesian(cx, cy, portalR * 0.45, rayAngle);
+          const p1 = MathUtils.polarToCartesian(cx, cy, primaryWaveR * (isFinale ? 1.25 : 1.06), rayAngle);
           ctx.strokeStyle = r % 2 === 0 ? PALETTE.goldBright : PALETTE.portalCyan;
-          ctx.lineWidth = r % 2 === 0 ? 1.8 : 1.3;
+          ctx.lineWidth = isFinale ? 2.2 : r % 2 === 0 ? 1.8 : 1.3;
           ctx.beginPath();
           ctx.moveTo(p0.x, p0.y);
           ctx.lineTo(p1.x, p1.y);
           ctx.stroke();
         }
 
-        ctx.globalAlpha = MathUtils.clamp(easeEnter * 0.85, 0, 0.85);
-        DrawUtils.drawCircle(ctx, cx, cy, puzzleRadius * (0.6 + easeEnter * 1.4), {
-          fill: 'rgba(250, 246, 237, 0.9)',
+        ctx.globalAlpha = MathUtils.clamp(easeEnter * 0.9, 0, 0.9);
+        DrawUtils.drawCircle(ctx, cx, cy, puzzleRadius * (0.6 + easeEnter * (isFinale ? 1.85 : 1.4)), {
+          fill: 'rgba(250, 246, 237, 0.94)',
         });
       }
 
@@ -4701,6 +4980,11 @@
           lineWidth: 2,
           dash: [5, 4],
         });
+      } else if (info.target === 'hub') {
+        DrawUtils.drawCircle(ctx, cx, cy, puzzleRadius * (0.21 + 0.02 * pulse), {
+          stroke: `rgba(242, 212, 121, ${(0.55 + 0.42 * pulse).toFixed(3)})`,
+          lineWidth: 2.4,
+        });
       } else if (info.target === 'switch') {
         const panel = MirrorPanels.getById(info.switchId || info.mirrorId || 'M1');
         if (panel) {
@@ -4788,6 +5072,7 @@
       SkyPortal.reset();
       this.pulseWave = 0;
       this.inspectFlash = 0;
+      this.hubPromptShown = false;
       if (state && state.session) {
         state.session.levelLabel = level.label;
         state.session.elapsedSeconds = 0;
@@ -4862,6 +5147,18 @@
         }
       }
 
+      if (!nextHint) {
+        const curLevel = LevelManager.getCurrentLevel();
+        if (curLevel && curLevel.requiresHubAlignment && !GameBoardScene.isHubKeystoneAligned()) {
+          nextHint = {
+            title: `Limited Hint (${state.session.hintsRemaining - 1} left) · Keystone Hub`,
+            hint: 'Click or drag the Central Compass Hub to align its tip north (000°) and unlock the Grand Portal.',
+            target: 'hub',
+            isHint: true,
+          };
+        }
+      }
+
       if (!nextHint) return false;
       state.session.hintsRemaining -= 1;
       state.session.hintActiveTimer = 7.0;
@@ -4895,6 +5192,17 @@
       GameApp.setStatusText(`SW ${toggled.roman} ${stateText} · ${summary}`);
       this.lastStatusLabel = '';
       return true;
+    },
+
+    isHubKeystoneAligned() {
+      const level = LevelManager.getCurrentLevel();
+      if (!level || !level.requiresHubAlignment) return true;
+      const hub = StarWheel.layers.hub;
+      return Boolean(
+        hub &&
+          !hub.isSnapping &&
+          Math.abs(MathUtils.wrapAngleDelta(hub.angle - (level.hubTargetAngle || 0))) < 0.08
+      );
     },
 
     triggerInspectPulse() {
@@ -5116,12 +5424,22 @@
         const { clickedHub, steppedLayer } = StarWheel.endDrag(action.pointer.x, cx);
         if (clickedHub) {
           this.triggerInspectPulse();
-          StarWheel.selectNextLayer();
-          const diag = ConstellationSystem.detectIncorrectAlignment();
-          if (diag.isMisaligned) {
-            SoundEngine.playMisalignTone();
-            GameApp.setStatusText(diag.message);
-            this.lastStatusLabel = '';
+          if (LevelManager.getCurrentLevel()?.requiresHubAlignment) {
+            if (this.isHubKeystoneAligned()) {
+              SoundEngine.playConstellationChime();
+              GameApp.setStatusText('Keystone Hub Aligned · 000°');
+              this.lastStatusLabel = '';
+            } else {
+              this.updateStatusReadout(state);
+            }
+          } else {
+            StarWheel.selectNextLayer();
+            const diag = ConstellationSystem.detectIncorrectAlignment();
+            if (diag.isMisaligned) {
+              SoundEngine.playMisalignTone();
+              GameApp.setStatusText(diag.message);
+              this.lastStatusLabel = '';
+            }
           }
         } else if (steppedLayer) {
           this.inspectFlash = 0.55;
@@ -5230,10 +5548,23 @@
           this.updateStatusReadout(state);
         }
 
-        // Unlock Sky Portal only when ALL constellation & mirror alignment conditions are met
+        // Unlock Sky Portal only when ALL constellation, mirror & keystone conditions are met
+        const hubReady = this.isHubKeystoneAligned();
         const allAligned =
           constellationState.alignedCount >= ConstellationSystem.entries.length &&
-          constellationState.discoveredCount >= ConstellationSystem.entries.length;
+          constellationState.discoveredCount >= ConstellationSystem.entries.length &&
+          hubReady;
+
+        if (
+          constellationState.alignedCount >= ConstellationSystem.entries.length &&
+          !hubReady &&
+          !SkyPortal.isUnlocked &&
+          !this.hubPromptShown
+        ) {
+          this.hubPromptShown = true;
+          GameApp.setStatusText('4 Constellations Charted · Align Center Hub Keystone to 000°!');
+          this.lastStatusLabel = '';
+        }
 
         if (allAligned && !SkyPortal.isUnlocked) {
           SkyPortal.unlock();
@@ -5241,7 +5572,11 @@
             state.session.portalUnlocked = true;
             state.session.chartCompleted = true; // Preserve ink once puzzle is solved
           }
-          GameApp.setStatusText('Sky Portal Awakened · Click Center Portal to Enter');
+          GameApp.setStatusText(
+            LevelManager.getCurrentLevel()?.isFinale
+              ? 'Grand Celestial Portal Awakened · Enter at Center!'
+              : 'Sky Portal Awakened · Click Center Portal to Enter'
+          );
           this.lastStatusLabel = '';
         }
 
@@ -5685,14 +6020,14 @@
         this.title.textContent = isVictory
           ? nextLevel
             ? `Chart ${currentLevel.roman} Complete`
-            : 'All Charts Complete'
+            : 'Grand Victory · Planisphere Mastered'
           : 'The Ink Has Faded';
       }
       if (this.message) {
         this.message.textContent = isVictory
           ? nextLevel
             ? `You entered the celestial portal of ${currentLevel.label}. The next star chart awaits.`
-            : 'Every celestial chart has been awakened and harmonized through the sky portal.'
+            : 'You conquered all five charts, harmonized the Grand Planisphere, and ascended through the Final Celestial Portal!'
           : 'The marginalia ink dried out before the sky portal could be awakened.';
       }
       if (this.statConstellations) {
@@ -6086,9 +6421,11 @@
         if (completedCount > 0) {
           this.dom.menuProgressNote.hidden = false;
           this.dom.menuProgressNote.textContent =
-            completedCount === 1 && level1Done
-              ? '✦ Level 1: Celestial Awakening Completed'
-              : `✦ ${completedCount} of ${totalLevels} Celestial Charts Completed`;
+            completedCount >= totalLevels
+              ? `✦ All ${totalLevels} Celestial Charts Mastered — Grand Victory Achieved`
+              : completedCount === 1 && level1Done
+                ? '✦ Level 1: Celestial Awakening Completed'
+                : `✦ ${completedCount} of ${totalLevels} Celestial Charts Completed`;
         } else {
           this.dom.menuProgressNote.hidden = true;
         }
