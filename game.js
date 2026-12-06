@@ -42,7 +42,7 @@
 
   const CONFIG = Object.freeze({
     title: 'Parchment Planisphere',
-    phaseLabel: 'Phase 18 — Verification & Performance Polish',
+    phaseLabel: 'Release 1.0 — Parchment Planisphere',
     maxDeltaSeconds: 0.05,
     maxDpr: 2,
     ambientStarCount: 96,
@@ -4840,6 +4840,11 @@
         if (parsed && parsed.records && typeof parsed.records === 'object') {
           this.completedRecords = { ...parsed.records };
         }
+        if (parsed && typeof parsed.selectedIndex === 'number' && this.isLevelUnlocked(parsed.selectedIndex)) {
+          this.currentIndex = parsed.selectedIndex;
+        } else {
+          this.currentIndex = this.getHighestUnlockedIndex();
+        }
       } catch {
         // Fallback safely if localStorage is unavailable or malformed
       }
@@ -4848,6 +4853,7 @@
     saveProgress() {
       try {
         const payload = {
+          selectedIndex: this.currentIndex,
           completedIds: Array.from(this.completedLevelIds),
           records: this.completedRecords,
           updatedAt: Date.now(),
@@ -4860,6 +4866,55 @@
 
     isLevelCompleted(levelId) {
       return this.completedLevelIds.has(levelId);
+    },
+
+    isLevelUnlocked(index) {
+      if (index <= 0) return true;
+      if (index >= this.LEVELS.length) return false;
+      const lvl = this.LEVELS[index];
+      const prev = this.LEVELS[index - 1];
+      return this.isLevelCompleted(prev.id) || this.isLevelCompleted(lvl.id);
+    },
+
+    getHighestUnlockedIndex() {
+      for (let i = 0; i < this.LEVELS.length; i++) {
+        if (!this.isLevelCompleted(this.LEVELS[i].id) && this.isLevelUnlocked(i)) {
+          return i;
+        }
+      }
+      return 0;
+    },
+
+    getCampaignSummary() {
+      let totalBestTimeSeconds = 0;
+      let inkSum = 0;
+      let inkSamples = 0;
+      let totalConstellations = 0;
+      let chartedConstellations = 0;
+
+      for (let i = 0; i < this.LEVELS.length; i++) {
+        const lvl = this.LEVELS[i];
+        const constCount = Array.isArray(lvl.activeConstellations) ? lvl.activeConstellations.length : 0;
+        totalConstellations += constCount;
+        const rec = this.completedRecords[lvl.id];
+        if (this.isLevelCompleted(lvl.id)) {
+          chartedConstellations += constCount;
+          if (rec) {
+            totalBestTimeSeconds += rec.bestTimeSeconds || 0;
+            inkSum += rec.bestInkPct || 0;
+            inkSamples += 1;
+          }
+        }
+      }
+
+      return {
+        completedCount: this.completedLevelIds.size,
+        totalLevels: this.LEVELS.length,
+        totalConstellations,
+        chartedConstellations,
+        totalBestTimeSeconds,
+        avgBestInkPct: inkSamples > 0 ? Math.round(inkSum / inkSamples) : 0,
+      };
     },
 
     getCurrentLevel() {
@@ -6616,9 +6671,14 @@
       this.kicker = document.getElementById('endgame-kicker');
       this.title = document.getElementById('endgame-title');
       this.message = document.getElementById('endgame-message');
+      this.statFirstLabel = document.getElementById('endgame-stat-first-label');
       this.statConstellations = document.getElementById('endgame-stat-constellations');
       this.statSecondLabel = document.getElementById('endgame-stat-second-label');
       this.statSecondVal = document.getElementById('endgame-stat-second-val');
+      this.statThirdCard = document.getElementById('endgame-stat-third-card');
+      this.statThirdLabel = document.getElementById('endgame-stat-third-label');
+      this.statThirdVal = document.getElementById('endgame-stat-third-val');
+      this.atlasList = document.getElementById('endgame-atlas-list');
       this.btnNextChart = document.getElementById('btn-next-chart');
       this.btnNextChartLabel = document.getElementById('btn-next-chart-label');
       this.btnRestart = document.getElementById('btn-restart-chart');
@@ -6672,16 +6732,69 @@
             : 'You conquered all five charts, harmonized the Grand Planisphere, and ascended through the Final Celestial Portal!'
           : 'The marginalia ink dried out before the sky portal could be awakened.';
       }
+      const isFinaleVictory = isVictory && !nextLevel;
+      const summary = LevelManager.getCampaignSummary();
+
+      if (this.statFirstLabel) {
+        this.statFirstLabel.textContent = isFinaleVictory ? 'Charts Mastered' : 'Constellations';
+      }
       if (this.statConstellations) {
-        this.statConstellations.textContent = `${session.completedSteps || 0} / ${session.totalSteps || ConstellationSystem.entries.length || 1}`;
+        this.statConstellations.textContent = isFinaleVictory
+          ? `${summary.completedCount} / ${summary.totalLevels}`
+          : `${session.completedSteps || 0} / ${session.totalSteps || ConstellationSystem.entries.length || 1}`;
       }
       if (this.statSecondLabel) {
-        this.statSecondLabel.textContent = isVictory ? 'Ink Preserved' : 'Time Elapsed';
+        this.statSecondLabel.textContent = isFinaleVictory
+          ? 'Total Time'
+          : isVictory
+            ? 'Ink Preserved'
+            : 'Time Elapsed';
       }
       if (this.statSecondVal) {
-        this.statSecondVal.textContent = isVictory
-          ? `${inkPct}%`
-          : MathUtils.formatTime(session.elapsedSeconds || 0);
+        this.statSecondVal.textContent = isFinaleVictory
+          ? MathUtils.formatTime(summary.totalBestTimeSeconds)
+          : isVictory
+            ? `${inkPct}%`
+            : MathUtils.formatTime(session.elapsedSeconds || 0);
+      }
+
+      if (this.statThirdCard) {
+        this.statThirdCard.hidden = !isFinaleVictory;
+        if (isFinaleVictory) {
+          if (this.statThirdLabel) this.statThirdLabel.textContent = 'Avg Ink Preserved';
+          if (this.statThirdVal) this.statThirdVal.textContent = `${summary.avgBestInkPct}%`;
+        }
+      }
+
+      if (this.atlasList) {
+        this.atlasList.hidden = !isVictory;
+        if (isVictory) {
+          this.atlasList.innerHTML = '';
+          for (let i = 0; i < LevelManager.LEVELS.length; i++) {
+            const lvl = LevelManager.LEVELS[i];
+            const done = LevelManager.isLevelCompleted(lvl.id);
+            const rec = LevelManager.completedRecords[lvl.id];
+            const li = document.createElement('li');
+            li.className = `endgame-atlas-item${done ? ' is-done' : ''}`;
+
+            const titleSpan = document.createElement('span');
+            titleSpan.className = 'endgame-atlas-title';
+            titleSpan.textContent = `${done ? '✦' : '◇'} ${lvl.title || lvl.label}`;
+
+            const metaSpan = document.createElement('span');
+            metaSpan.className = 'endgame-atlas-meta';
+            metaSpan.textContent =
+              done && rec
+                ? `${MathUtils.formatTime(rec.bestTimeSeconds || 0)} · ${rec.bestInkPct || 0}% Ink`
+                : done
+                  ? 'Completed'
+                  : 'Uncharted';
+
+            li.appendChild(titleSpan);
+            li.appendChild(metaSpan);
+            this.atlasList.appendChild(li);
+          }
+        }
       }
 
       if (this.btnNextChart) {
@@ -6692,7 +6805,7 @@
       }
       if (this.btnRestartLabel) {
         this.btnRestartLabel.textContent =
-          isVictory && !nextLevel ? 'Play From Chart I' : isVictory ? 'Replay Chart' : 'Restart Chart';
+          isVictory && !nextLevel ? 'Play Again' : isVictory ? 'Replay Chart' : 'Restart Chart';
       }
 
       this.overlay.hidden = false;
@@ -6938,6 +7051,7 @@
         btnPlay: document.getElementById('btn-play'),
         btnPlayLabel: document.getElementById('btn-play-label'),
         menuProgressNote: document.getElementById('menu-progress-note'),
+        menuChartPills: document.getElementById('menu-chart-pills'),
         btnBackMenu: document.getElementById('btn-back-menu'),
         modalBackdrop: document.getElementById('modal-backdrop'),
       };
@@ -7036,6 +7150,7 @@
 
     advanceToNextChart() {
       LevelManager.advanceLevel();
+      LevelManager.saveProgress();
       EndgameController.close();
       GameBoardScene.resetBoardState(this.state);
       this.setMode(GAME_STATES.ACTIVE);
@@ -7071,10 +7186,13 @@
     },
 
     setMode(nextMode) {
+      const currentLevel = LevelManager.getCurrentLevel();
       if (
         nextMode === GAME_STATES.ACTIVE &&
         this.state.mode === GAME_STATES.TITLE &&
-        (this.state.session.inkRemaining <= 0 || this.state.session.chartCompleted)
+        (this.state.session.inkRemaining <= 0 ||
+          this.state.session.chartCompleted ||
+          this.state.session.levelLabel !== currentLevel.label)
       ) {
         GameBoardScene.resetBoardState(this.state);
       }
@@ -7155,7 +7273,37 @@
 
       if (this.dom.btnPlayLabel) {
         this.dom.btnPlayLabel.textContent =
-          completedCount > 0 ? `Continue · ${current.label}` : 'Play Game';
+          completedCount > 0 ? `Play · ${current.label}` : 'Play Game';
+      }
+
+      if (this.dom.menuChartPills) {
+        this.dom.menuChartPills.innerHTML = '';
+        for (let i = 0; i < totalLevels; i++) {
+          const lvl = LevelManager.LEVELS[i];
+          const unlocked = LevelManager.isLevelUnlocked(i);
+          const done = LevelManager.isLevelCompleted(lvl.id);
+          const selected = i === LevelManager.currentIndex;
+
+          const pill = document.createElement('button');
+          pill.type = 'button';
+          pill.className = 'atlas-pill';
+          if (done) pill.classList.add('is-done');
+          if (selected) pill.classList.add('is-selected');
+          pill.disabled = !unlocked;
+          pill.textContent = `${done ? '✦ ' : unlocked ? '' : '🔒 '}${lvl.roman}`;
+          pill.title = unlocked
+            ? `${lvl.title || lvl.label}${done ? ' (Completed)' : ''}`
+            : `Complete ${LevelManager.LEVELS[i - 1].label} to unlock`;
+          pill.setAttribute('aria-pressed', String(selected));
+          pill.addEventListener('click', () => {
+            if (!LevelManager.isLevelUnlocked(i)) return;
+            LevelManager.setLevel(i);
+            LevelManager.saveProgress();
+            GameBoardScene.resetBoardState(this.state);
+            this.updateMenuProgressNote();
+          });
+          this.dom.menuChartPills.appendChild(pill);
+        }
       }
     },
 

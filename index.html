@@ -153,6 +153,8 @@
 
           <p class="menu-progress-note" id="menu-progress-note" hidden></p>
 
+          <div class="menu-chart-pills" id="menu-chart-pills" role="group" aria-label="Select celestial chart"></div>
+
           <div class="menu-secondary-row">
             <button type="button" id="btn-howto" class="menu-btn menu-btn--secondary" data-modal-target="howto">
               <span class="btn-sheen" aria-hidden="true"></span>
@@ -275,16 +277,22 @@
             The ancient parchment markings dissolved before the star chart was completed.
           </p>
 
-          <div class="endgame-stats">
+          <div class="endgame-stats" id="endgame-stats">
             <div class="endgame-stat">
-              <span class="credit-role">Constellations</span>
+              <span class="credit-role" id="endgame-stat-first-label">Constellations</span>
               <strong class="endgame-stat-value" id="endgame-stat-constellations">0 / 4</strong>
             </div>
             <div class="endgame-stat">
               <span class="credit-role" id="endgame-stat-second-label">Time Elapsed</span>
               <strong class="endgame-stat-value" id="endgame-stat-second-val">00:00</strong>
             </div>
+            <div class="endgame-stat" id="endgame-stat-third-card" hidden>
+              <span class="credit-role" id="endgame-stat-third-label">Avg Ink Preserved</span>
+              <strong class="endgame-stat-value" id="endgame-stat-third-val">100%</strong>
+            </div>
           </div>
+
+          <ul class="endgame-atlas-list" id="endgame-atlas-list" hidden aria-label="All five celestial levels"></ul>
         </div>
 
         <footer class="folio-footer endgame-actions">
