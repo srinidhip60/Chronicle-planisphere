@@ -39,7 +39,7 @@
 
   const CONFIG = Object.freeze({
     title: 'Parchment Planisphere',
-    phaseLabel: 'Phase 7 — Constellation System',
+    phaseLabel: 'Phase 8 — Mechanical Switches',
     maxDeltaSeconds: 0.05,
     maxDpr: 2,
     ambientStarCount: 96,
@@ -383,6 +383,93 @@
 
       this.pattern = ctx.createPattern(offscreen, 'repeat');
       return this.pattern;
+    },
+  };
+
+  /* =========================================================================
+     3a. Synthesized Observatory Sound Engine (Web Audio API, Zero-Dependency)
+     ========================================================================= */
+  const SoundEngine = {
+    ctx: null,
+
+    getVolume() {
+      const vol =
+        GameApp && GameApp.state && GameApp.state.settings
+          ? GameApp.state.settings.audioVolume
+          : 75;
+      return MathUtils.clamp(Number(vol) / 100, 0, 1);
+    },
+
+    ensureContext() {
+      const vol = this.getVolume();
+      if (vol <= 0.01) return null;
+
+      try {
+        if (!this.ctx) {
+          const AudioCtx = global.AudioContext || global.webkitAudioContext;
+          if (!AudioCtx) return null;
+          this.ctx = new AudioCtx();
+        }
+        if (this.ctx.state === 'suspended') {
+          this.ctx.resume().catch(() => {});
+        }
+        return this.ctx;
+      } catch {
+        return null;
+      }
+    },
+
+    playTone(freqStart, freqEnd, duration, type = 'triangle', gainPeak = 0.14, delay = 0) {
+      const ctx = this.ensureContext();
+      if (!ctx) return;
+
+      const vol = this.getVolume();
+      const now = ctx.currentTime + delay;
+
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freqStart, now);
+      if (freqEnd !== freqStart) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), now + duration);
+      }
+
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(gainPeak * vol, now + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + duration + 0.02);
+    },
+
+    playSwitchToggle(isActive) {
+      // Crisp two-stage mechanical brass relay click + resonant tone
+      const baseFreq = isActive ? 540 : 410;
+      const tailFreq = isActive ? 760 : 320;
+      this.playTone(180, 95, 0.055, 'square', 0.08, 0);
+      this.playTone(baseFreq, tailFreq, 0.11, 'triangle', 0.14, 0.015);
+    },
+
+    playMirrorLock() {
+      this.playTone(680, 520, 0.075, 'sine', 0.08, 0);
+    },
+
+    playWheelStep() {
+      this.playTone(260, 190, 0.05, 'triangle', 0.06, 0);
+    },
+
+    playConstellationChime() {
+      // Warm harmonic chord on constellation discovery
+      const notes = [523.25, 659.25, 783.99, 987.77]; // C5 E5 G5 B5
+      for (let i = 0; i < notes.length; i++) {
+        this.playTone(notes[i], notes[i], 0.48, 'sine', 0.09, i * 0.06);
+      }
+    },
+
+    playMisalignTone() {
+      this.playTone(210, 165, 0.14, 'triangle', 0.09, 0);
     },
   };
 
@@ -2185,6 +2272,7 @@
           layer.angle = layer.targetAngle;
           layer.isSnapping = false;
           layer.snapFlash = 1;
+          SoundEngine.playWheelStep();
         }
       }
     },
@@ -2195,7 +2283,7 @@
      ========================================================================= */
   const MirrorPanels = {
     STEP_RAD: Math.PI / 4, // Exactly 45 degrees per switch toggle
-    TOGGLE_DEBOUNCE_MS: 160,
+    TOGGLE_DEBOUNCE_MS: 220,
 
     panels: [
       {
@@ -2210,8 +2298,11 @@
         angle: Math.PI / 2,
         targetAngle: Math.PI / 2,
         isRotating: false,
+        toggleActive: false,
         toggleSide: -1,
         leverVisual: -1,
+        switchPulse: 0,
+        conduitPulse: 0,
         lastToggleMs: 0,
         snapFlash: 0,
         wheelAligned: false,
@@ -2230,8 +2321,11 @@
         angle: Math.PI / 2,
         targetAngle: Math.PI / 2,
         isRotating: false,
+        toggleActive: false,
         toggleSide: -1,
         leverVisual: -1,
+        switchPulse: 0,
+        conduitPulse: 0,
         lastToggleMs: 0,
         snapFlash: 0,
         wheelAligned: false,
@@ -2250,8 +2344,11 @@
         angle: (3 * Math.PI) / 2,
         targetAngle: (3 * Math.PI) / 2,
         isRotating: false,
+        toggleActive: false,
         toggleSide: -1,
         leverVisual: -1,
+        switchPulse: 0,
+        conduitPulse: 0,
         lastToggleMs: 0,
         snapFlash: 0,
         wheelAligned: false,
@@ -2270,8 +2367,11 @@
         angle: (7 * Math.PI) / 4,
         targetAngle: (7 * Math.PI) / 4,
         isRotating: false,
+        toggleActive: false,
         toggleSide: -1,
         leverVisual: -1,
+        switchPulse: 0,
+        conduitPulse: 0,
         lastToggleMs: 0,
         snapFlash: 0,
         wheelAligned: false,
@@ -2290,8 +2390,11 @@
         p.angle = p.initialNormal;
         p.targetAngle = p.initialNormal;
         p.isRotating = false;
+        p.toggleActive = false;
         p.toggleSide = -1;
         p.leverVisual = -1;
+        p.switchPulse = 0;
+        p.conduitPulse = 0;
         p.lastToggleMs = 0;
         p.snapFlash = 0;
         p.wheelAligned = false;
@@ -2369,7 +2472,12 @@
       for (let i = 0; i < this.panels.length; i++) {
         const panel = this.panels[i];
         const geo = this.getStationGeometry(panel, board);
-        if (MathUtils.distance(px, py, geo.switchPos.x, geo.switchPos.y) <= geo.switchRadius + 6) {
+        const halfW = geo.switchRadius * 1.15 + 5;
+        const halfH = geo.switchRadius * 1.3 + 5;
+        if (
+          Math.abs(px - geo.switchPos.x) <= halfW &&
+          Math.abs(py - geo.switchPos.y) <= halfH
+        ) {
           return panel.id;
         }
       }
@@ -2400,10 +2508,15 @@
       }
 
       panel.lastToggleMs = nowMs;
-      panel.toggleSide *= -1;
+      panel.toggleActive = !panel.toggleActive;
+      panel.toggleSide = panel.toggleActive ? 1 : -1;
       panel.targetAngle += this.STEP_RAD; // Exactly +45 degrees
       panel.isRotating = true;
+      panel.switchPulse = 1;
+      panel.conduitPulse = 1;
       this.focusedMirrorId = panel.id;
+
+      SoundEngine.playSwitchToggle(panel.toggleActive);
       return panel;
     },
 
@@ -2446,6 +2559,12 @@
         if (p.snapFlash > 0) {
           p.snapFlash = Math.max(0, p.snapFlash - dt * 2.5);
         }
+        if (p.switchPulse > 0) {
+          p.switchPulse = Math.max(0, p.switchPulse - dt * 2.8);
+        }
+        if (p.conduitPulse > 0) {
+          p.conduitPulse = Math.max(0, p.conduitPulse - dt * 3.2);
+        }
 
         p.leverVisual = MathUtils.lerp(p.leverVisual, p.toggleSide, Math.min(1, dt * 16));
 
@@ -2456,6 +2575,7 @@
           p.angle = p.targetAngle;
           p.isRotating = false;
           p.snapFlash = 1;
+          SoundEngine.playMirrorLock();
         }
       }
 
@@ -2481,20 +2601,33 @@
       const active =
         MirrorPanels.hoveredSwitchId === panel.id ||
         MirrorPanels.hoveredMirrorId === panel.id ||
-        panel.isAligned;
+        panel.isAligned ||
+        panel.toggleActive;
 
       ctx.save();
       ctx.strokeStyle = panel.isAligned
-        ? 'rgba(212, 175, 55, 0.85)'
+        ? 'rgba(212, 175, 55, 0.88)'
         : active
-          ? 'rgba(154, 118, 28, 0.72)'
-          : 'rgba(154, 118, 28, 0.38)';
-      ctx.lineWidth = active ? 1.8 : 1.2;
-      ctx.setLineDash(panel.isAligned ? [] : [3, 3]);
+          ? 'rgba(154, 118, 28, 0.78)'
+          : 'rgba(154, 118, 28, 0.36)';
+      ctx.lineWidth = active ? 2 : 1.25;
+      ctx.setLineDash(panel.isAligned || panel.conduitPulse > 0 ? [] : [3, 3]);
       ctx.beginPath();
       ctx.moveTo(geo.switchPos.x, geo.switchPos.y);
       ctx.lineTo(geo.mirrorPos.x, geo.mirrorPos.y);
       ctx.stroke();
+
+      // Travelling golden impulse spark along conduit during switch toggle
+      if (panel.conduitPulse > 0) {
+        const t = 1 - panel.conduitPulse;
+        const sx = MathUtils.lerp(geo.switchPos.x, geo.mirrorPos.x, t);
+        const sy = MathUtils.lerp(geo.switchPos.y, geo.mirrorPos.y, t);
+        DrawUtils.drawCircle(ctx, sx, sy, 3.4, {
+          fill: PALETTE.goldBright,
+          stroke: PALETTE.ivory,
+          lineWidth: 0.8,
+        });
+      }
       ctx.restore();
     },
 
@@ -2627,49 +2760,130 @@
       const r = geo.switchRadius;
       const hovered = MirrorPanels.hoveredSwitchId === panel.id;
       const pressed = MirrorPanels.pressedSwitchId === panel.id;
+      const isEngaged = panel.toggleActive;
 
-      if (hovered) {
-        DrawUtils.drawCircle(ctx, x, y, r * 1.32, {
-          fill: 'rgba(212, 175, 55, 0.24)',
+      // Toggle ripple pulse animation
+      if (panel.switchPulse > 0) {
+        const rippleR = MathUtils.lerp(r * 0.95, r * 1.75, 1 - panel.switchPulse);
+        ctx.save();
+        ctx.globalAlpha = panel.switchPulse * 0.75;
+        DrawUtils.drawCircle(ctx, x, y, rippleR, {
+          stroke: PALETTE.goldBright,
+          lineWidth: 1.8,
+        });
+        ctx.restore();
+      }
+
+      if (hovered || isEngaged) {
+        const haloR = r * 1.38;
+        const halo = ctx.createRadialGradient(x, y, r * 0.4, x, y, haloR);
+        halo.addColorStop(0, isEngaged ? 'rgba(242, 212, 121, 0.32)' : 'rgba(212, 175, 55, 0.2)');
+        halo.addColorStop(1, 'rgba(212, 175, 55, 0)');
+        DrawUtils.drawCircle(ctx, x, y, haloR, { fill: halo });
+      }
+
+      // Escutcheon mechanical plate behind medallion
+      const plateW = r * 2.15;
+      const plateH = r * 2.45;
+      const pressOffsetY = pressed ? 1.2 : 0;
+      DrawUtils.drawRoundedRect(
+        ctx,
+        x - plateW * 0.5,
+        y - plateH * 0.5 + pressOffsetY,
+        plateW,
+        plateH,
+        6,
+        {
+          fill: isEngaged ? '#162344' : PALETTE.navyDeep,
+          stroke: hovered || isEngaged ? PALETTE.goldBright : PALETTE.goldAntique,
+          lineWidth: hovered ? 1.9 : 1.4,
+          shadowColor: 'rgba(11, 19, 43, 0.35)',
+          shadowBlur: pressed ? 2 : 7,
+          shadowOffsetY: pressed ? 1 : 3,
+        }
+      );
+
+      // Corner brass rivets
+      const revX = plateW * 0.36;
+      const revY = plateH * 0.37;
+      const rivetR = Math.max(1.1, r * 0.08);
+      const rivets = [
+        [-revX, -revY],
+        [revX, -revY],
+        [-revX, revY],
+        [revX, revY],
+      ];
+      for (let i = 0; i < rivets.length; i++) {
+        DrawUtils.drawCircle(ctx, x + rivets[i][0], y + rivets[i][1] + pressOffsetY, rivetR, {
+          fill: PALETTE.gold,
         });
       }
 
-      // Brass switch medallion socket
-      DrawUtils.drawCircle(ctx, x, y, r, {
-        fill: pressed ? PALETTE.navySurface : PALETTE.navyDeep,
-        stroke: hovered || panel.isAligned ? PALETTE.goldBright : PALETTE.gold,
-        lineWidth: hovered ? 2.2 : 1.6,
+      // Active / Inactive status jewel at top of escutcheon
+      const jewelY = y - plateH * 0.33 + pressOffsetY;
+      DrawUtils.drawCircle(ctx, x, jewelY, Math.max(2.3, r * 0.17), {
+        fill: isEngaged ? PALETTE.goldBright : '#253256',
+        stroke: isEngaged ? PALETTE.ivory : 'rgba(212, 175, 55, 0.45)',
+        lineWidth: 0.9,
       });
 
-      // Mechanical brass toggle lever arm
-      const leverAngle = panel.leverVisual * 0.55;
+      // Recessed brass switch well
+      const wellY = y + r * 0.14 + pressOffsetY;
+      DrawUtils.drawCircle(ctx, x, wellY, r * 0.66, {
+        fill: pressed ? '#070c1c' : '#091024',
+        stroke: isEngaged ? PALETTE.gold : PALETTE.goldAntique,
+        lineWidth: 1.2,
+      });
+
+      // Busy rotation progress arc (guards double-click visually)
+      if (panel.isRotating) {
+        const remain = MathUtils.clamp(
+          Math.abs(panel.targetAngle - panel.angle) / MirrorPanels.STEP_RAD,
+          0,
+          1
+        );
+        ctx.save();
+        ctx.strokeStyle = PALETTE.goldBright;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(x, wellY, r * 0.82, -Math.PI * 0.5, -Math.PI * 0.5 + (1 - remain) * MathUtils.TAU);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Animated mechanical brass toggle lever arm
+      const leverAngle = panel.leverVisual * 0.58;
       ctx.save();
-      ctx.translate(x, y);
+      ctx.translate(x, wellY);
       ctx.rotate(leverAngle);
 
-      ctx.strokeStyle = PALETTE.goldBright;
-      ctx.lineWidth = Math.max(2, r * 0.22);
+      ctx.strokeStyle = isEngaged ? PALETTE.goldBright : PALETTE.ivoryMuted;
+      ctx.lineWidth = Math.max(2.1, r * 0.22);
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(0, r * 0.2);
-      ctx.lineTo(0, -r * 0.62);
+      ctx.moveTo(0, r * 0.15);
+      ctx.lineTo(0, -r * 0.55);
       ctx.stroke();
 
-      DrawUtils.drawCircle(ctx, 0, -r * 0.62, Math.max(2.4, r * 0.22), {
-        fill: PALETTE.ivory,
+      DrawUtils.drawCircle(ctx, 0, -r * 0.55, Math.max(2.5, r * 0.22), {
+        fill: isEngaged ? PALETTE.goldBright : PALETTE.ivory,
         stroke: PALETTE.goldAntique,
         lineWidth: 0.9,
       });
       ctx.restore();
 
-      // Switch numeral tag
-      const tagSize = MathUtils.clamp(Math.round(r * 0.64), 8, 10);
+      // Switch numeral + Active/Inactive state tag
+      const tagSize = MathUtils.clamp(Math.round(r * 0.56), 8, 10);
       ctx.save();
       ctx.font = `700 ${tagSize}px "Palatino Linotype", "Book Antiqua", Georgia, serif`;
-      ctx.fillStyle = PALETTE.ink;
+      ctx.fillStyle = isEngaged ? PALETTE.goldDeep : PALETTE.ink;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`SW ${panel.roman}`, x, y + r + tagSize * 0.9);
+      ctx.fillText(
+        `SW ${panel.roman} · ${isEngaged ? 'ON' : 'OFF'}`,
+        x,
+        y + plateH * 0.5 + tagSize * 0.95
+      );
       ctx.restore();
     },
   };
@@ -3204,6 +3418,18 @@
       this.updateStatusReadout(state);
     },
 
+    triggerSwitchToggle(switchId) {
+      const toggled = MirrorPanels.toggleSwitch(switchId, performance.now());
+      if (!toggled) return false;
+      const nextDeg = String(
+        Math.round((MathUtils.normalizeAngle(toggled.targetAngle) * 180) / Math.PI) % 360
+      ).padStart(3, '0');
+      const stateText = toggled.toggleActive ? 'ON' : 'OFF';
+      GameApp.setStatusText(`SW ${toggled.roman} ${stateText} · Mirror → ${nextDeg}°`);
+      this.lastStatusLabel = '';
+      return true;
+    },
+
     triggerInspectPulse() {
       this.pulseWave = 1;
       this.inspectFlash = 1;
@@ -3378,14 +3604,7 @@
               viewport.board
             );
             if (releaseSwitchId === targetSwitchId) {
-              const toggled = MirrorPanels.toggleSwitch(targetSwitchId, performance.now());
-              if (toggled) {
-                const nextDeg = String(
-                  Math.round((MathUtils.normalizeAngle(toggled.targetAngle) * 180) / Math.PI) % 360
-                ).padStart(3, '0');
-                GameApp.setStatusText(`Mirror ${toggled.roman} → ${nextDeg}°`);
-                this.lastStatusLabel = '';
-              }
+              this.triggerSwitchToggle(targetSwitchId);
             }
             MirrorPanels.hoveredSwitchId = releaseSwitchId;
           }
@@ -3399,6 +3618,7 @@
           StarWheel.selectNextLayer();
           const diag = ConstellationSystem.detectIncorrectAlignment();
           if (diag.isMisaligned) {
+            SoundEngine.playMisalignTone();
             GameApp.setStatusText(diag.message);
             this.lastStatusLabel = '';
           }
@@ -3456,14 +3676,7 @@
             const idx = Number(action.code.slice(-1)) - 5;
             const targetMirror = MirrorPanels.panels[idx];
             if (targetMirror) {
-              const toggled = MirrorPanels.toggleSwitch(targetMirror.id, performance.now());
-              if (toggled) {
-                const nextDeg = String(
-                  Math.round((MathUtils.normalizeAngle(toggled.targetAngle) * 180) / Math.PI) % 360
-                ).padStart(3, '0');
-                GameApp.setStatusText(`Mirror ${toggled.roman} → ${nextDeg}°`);
-                this.lastStatusLabel = '';
-              }
+              this.triggerSwitchToggle(targetMirror.id);
             }
           }
         }
@@ -3484,6 +3697,7 @@
         }
         if (constellationState.newlyDiscovered) {
           this.triggerInspectPulse();
+          SoundEngine.playConstellationChime();
           const label = constellationState.newlyDiscoveredNames.join(' & ');
           GameApp.setStatusText(`Discovered · ${label}!`);
           this.lastStatusLabel = '';
@@ -4102,6 +4316,7 @@
     MathUtils,
     DrawUtils,
     ParchmentTexture,
+    SoundEngine,
     ManuscriptDecor,
     StarWheelRenderer,
     StarWheel,
