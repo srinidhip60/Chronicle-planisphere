@@ -312,7 +312,7 @@ body {
 
 .hud-toast {
   position: absolute;
-  top: clamp(3.9rem, 9vh, 4.95rem);
+  top: var(--hud-safe-top, clamp(3.9rem, 9vh, 4.95rem));
   left: 50%;
   transform: translate(-50%, -8px);
   z-index: 16;
@@ -1343,6 +1343,24 @@ body {
   }
 }
 
+@media (max-width: 1040px) {
+  .status-pill {
+    display: none;
+  }
+
+  .game-hud-top {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 0.45rem 0.65rem;
+  }
+
+  .hud-cluster {
+    flex-wrap: wrap;
+  }
+}
+
 @media (max-width: 760px) {
   .status-pill,
   .hud-pill-text,
@@ -1350,11 +1368,7 @@ body {
     display: none;
   }
 
-  .hud-pill--btn:active {
-  transform: translateY(1px) scale(0.97);
-}
-
-.hud-metric {
+  .hud-metric {
     padding: 0.32rem 0.6rem;
   }
 

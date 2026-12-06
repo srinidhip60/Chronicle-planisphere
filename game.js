@@ -42,7 +42,7 @@
 
   const CONFIG = Object.freeze({
     title: 'Parchment Planisphere',
-    phaseLabel: 'Phase 17 — Soundscapes & Celestial Effects',
+    phaseLabel: 'Phase 18 — Verification & Performance Polish',
     maxDeltaSeconds: 0.05,
     maxDpr: 2,
     ambientStarCount: 96,
@@ -1064,6 +1064,13 @@
       const topHudHeight = this.hudTopEl ? this.hudTopEl.getBoundingClientRect().height : 0;
       const controlsHeight = this.controlsEl ? this.controlsEl.getBoundingClientRect().height : 0;
 
+      if (document.documentElement) {
+        document.documentElement.style.setProperty(
+          '--hud-safe-top',
+          `${Math.max(62, Math.round(topHudHeight + 8))}px`
+        );
+      }
+
       const topSafe = Math.max(76, topHudHeight + 14);
       const bottomSafe = Math.max(88, controlsHeight + 16);
       const sideMargin = MathUtils.clamp(this.width * 0.04, 14, 48);
@@ -1268,16 +1275,26 @@
       }
     },
 
-    renderBackdropAndStars(ctx, viewport, state, focusX, focusY, focusRadius) {
-      const { width, height } = viewport;
-      const settings = state.settings || DEFAULT_SETTINGS;
-      const activeTheme =
-        state && state.mode !== GAME_STATES.TITLE && typeof LevelManager !== 'undefined'
-          ? LevelManager.getCurrentLevel()?.theme
-          : null;
+    backdropCache: null,
+    backdropKey: '',
+
+    getCachedBackdrop(width, height, focusX, focusY, focusRadius, activeTheme) {
+      const themeId = activeTheme ? activeTheme.id : 'default';
+      const key = `${width}x${height}:${Math.round(focusX)}:${Math.round(focusY)}:${Math.round(focusRadius)}:${themeId}`;
+      if (this.backdropCache && this.backdropKey === key) {
+        return this.backdropCache;
+      }
+
+      if (!this.backdropCache) {
+        this.backdropCache = document.createElement('canvas');
+      }
+      this.backdropCache.width = width;
+      this.backdropCache.height = height;
+      const bctx = this.backdropCache.getContext('2d', { alpha: false });
+      if (!bctx) return null;
 
       DrawUtils.drawRadialBackdrop(
-        ctx,
+        bctx,
         width,
         height,
         focusX,
@@ -1286,11 +1303,9 @@
         activeTheme ? activeTheme.skyStops : null
       );
 
-      // Unique level sky atmosphere & orbital arcs (e.g., Astral Twilight nebulae)
       if (activeTheme && activeTheme.accentGlow) {
-        ctx.save();
         const span = Math.max(width, height);
-        const g1 = ctx.createRadialGradient(
+        const g1 = bctx.createRadialGradient(
           width * 0.18,
           height * 0.24,
           10,
@@ -1300,11 +1315,11 @@
         );
         g1.addColorStop(0, activeTheme.accentGlow);
         g1.addColorStop(1, 'rgba(15, 23, 42, 0)');
-        ctx.fillStyle = g1;
-        ctx.fillRect(0, 0, width, height);
+        bctx.fillStyle = g1;
+        bctx.fillRect(0, 0, width, height);
 
         if (activeTheme.secondaryGlow) {
-          const g2 = ctx.createRadialGradient(
+          const g2 = bctx.createRadialGradient(
             width * 0.84,
             height * 0.78,
             10,
@@ -1314,9 +1329,63 @@
           );
           g2.addColorStop(0, activeTheme.secondaryGlow);
           g2.addColorStop(1, 'rgba(15, 23, 42, 0)');
-          ctx.fillStyle = g2;
-          ctx.fillRect(0, 0, width, height);
+          bctx.fillStyle = g2;
+          bctx.fillRect(0, 0, width, height);
         }
+      }
+
+      // Subtle outer celestial arcs
+      bctx.save();
+      bctx.strokeStyle = 'rgba(212, 175, 55, 0.08)';
+      bctx.lineWidth = 1;
+      const maxSpan = Math.max(width, height);
+      const radii = [maxSpan * 0.24, maxSpan * 0.38, maxSpan * 0.54];
+      for (let i = 0; i < radii.length; i++) {
+        bctx.beginPath();
+        bctx.setLineDash(i === 1 ? [6, 8] : []);
+        bctx.arc(focusX, focusY, radii[i], 0, MathUtils.TAU);
+        bctx.stroke();
+      }
+      bctx.restore();
+
+      this.backdropKey = key;
+      return this.backdropCache;
+    },
+
+    renderBackdropAndStars(ctx, viewport, state, focusX, focusY, focusRadius) {
+      const { width, height } = viewport;
+      const settings = state.settings || DEFAULT_SETTINGS;
+      const activeTheme =
+        state && state.mode !== GAME_STATES.TITLE && typeof LevelManager !== 'undefined'
+          ? LevelManager.getCurrentLevel()?.theme
+          : null;
+
+      const cached = this.getCachedBackdrop(
+        width,
+        height,
+        focusX,
+        focusY,
+        focusRadius,
+        activeTheme
+      );
+      if (cached) {
+        ctx.drawImage(cached, 0, 0);
+      } else {
+        DrawUtils.drawRadialBackdrop(
+          ctx,
+          width,
+          height,
+          focusX,
+          focusY,
+          focusRadius,
+          activeTheme ? activeTheme.skyStops : null
+        );
+      }
+
+      // Animated orbital rings, zodiac wheel & shattered fissures over cached sky
+      if (activeTheme) {
+        ctx.save();
+        const span = Math.max(width, height);
 
         if (activeTheme.orbitRings) {
           ctx.save();
@@ -1437,20 +1506,6 @@
         }
         ctx.restore();
       }
-
-      // Subtle outer celestial arcs
-      ctx.save();
-      ctx.strokeStyle = 'rgba(212, 175, 55, 0.08)';
-      ctx.lineWidth = 1;
-      const maxSpan = Math.max(width, height);
-      const radii = [maxSpan * 0.24, maxSpan * 0.38, maxSpan * 0.54];
-      for (let i = 0; i < radii.length; i++) {
-        ctx.beginPath();
-        ctx.setLineDash(i === 1 ? [6, 8] : []);
-        ctx.arc(focusX, focusY, radii[i], 0, MathUtils.TAU);
-        ctx.stroke();
-      }
-      ctx.restore();
 
       // Animated stars
       const rich = settings.stars !== 'soft';
@@ -2724,6 +2779,7 @@
     },
 
     stepRotate(layerId, direction) {
+      if (this.draggingLayerId) return null;
       const layer = this.layers[layerId];
       if (!layer) return null;
       const dir = direction >= 0 ? 1 : -1;
@@ -2847,7 +2903,8 @@
         if (Math.abs(diff) > 0.0008) {
           layer.angle = MathUtils.lerp(layer.angle, layer.targetAngle, snapLerp);
         } else if (layer.isSnapping) {
-          layer.angle = layer.targetAngle;
+          layer.angle = MathUtils.normalizeAngle(layer.targetAngle);
+          layer.targetAngle = layer.angle;
           layer.isSnapping = false;
           layer.snapFlash = 1;
           SoundEngine.playWheelStep();
@@ -3209,7 +3266,8 @@
         if (Math.abs(diff) > 0.001) {
           p.angle = MathUtils.lerp(p.angle, p.targetAngle, rotLerp);
         } else if (p.isRotating) {
-          p.angle = p.targetAngle;
+          p.angle = MathUtils.normalizeAngle(p.targetAngle);
+          p.targetAngle = p.angle;
           p.isRotating = false;
           p.snapFlash = 1;
           SoundEngine.playMirrorLock();
@@ -5681,7 +5739,13 @@
           const m = MirrorPanels.getById(mirrorId);
           if (m) {
             const deg = String(MirrorPanels.getOrientationDegrees(m)).padStart(3, '0');
-            GameApp.setStatusText(`Mirror ${m.roman} · ${deg}° (Click SW ${m.roman})`);
+            const swLabels = MirrorPanels.getActivePanels()
+              .filter((sw) => MirrorPanels.getSwitchTargets(sw.id).some((t) => t.id === m.id))
+              .map((sw) => `SW ${sw.roman}`)
+              .join(' / ');
+            GameApp.setStatusText(
+              `Mirror ${m.roman} · ${deg}° (${swLabels ? `Click ${swLabels}` : 'Locked'})`
+            );
             this.lastStatusLabel = '';
           }
           return;
@@ -5766,8 +5830,14 @@
         if (action.event.repeat) return; // Prevent multiple triggers on held key
 
         if (action.code === 'KeyR') {
-          this.resetBoardState(state);
-          HudController.sync(state);
+          if (
+            !MenuController.activeModalId &&
+            SkyPortal.state !== 'entering' &&
+            SkyPortal.state !== 'entered'
+          ) {
+            this.resetBoardState(state);
+            HudController.sync(state);
+          }
         } else if (state.mode === GAME_STATES.ACTIVE) {
           if (action.code === 'Enter' && SkyPortal.canEnter()) {
             action.event.preventDefault();
@@ -6236,7 +6306,11 @@
 
       if (this.dom.ctrlRotateCcw) {
         this.dom.ctrlRotateCcw.addEventListener('click', () => {
-          if (game.state.mode === GAME_STATES.ACTIVE) {
+          if (
+            game.state.mode === GAME_STATES.ACTIVE &&
+            SkyPortal.state !== 'entering' &&
+            SkyPortal.state !== 'entered'
+          ) {
             StarWheel.stepRotate(StarWheel.selectedLayerId, -1);
             GameBoardScene.updateStatusReadout(game.state);
           }
@@ -6244,7 +6318,11 @@
       }
       if (this.dom.ctrlRotateCw) {
         this.dom.ctrlRotateCw.addEventListener('click', () => {
-          if (game.state.mode === GAME_STATES.ACTIVE) {
+          if (
+            game.state.mode === GAME_STATES.ACTIVE &&
+            SkyPortal.state !== 'entering' &&
+            SkyPortal.state !== 'entered'
+          ) {
             StarWheel.stepRotate(StarWheel.selectedLayerId, 1);
             GameBoardScene.updateStatusReadout(game.state);
           }
@@ -6252,17 +6330,25 @@
       }
       if (this.dom.ctrlHint) {
         this.dom.ctrlHint.addEventListener('click', () => {
-          GameBoardScene.triggerLimitedHint(game.state);
+          if (SkyPortal.state !== 'entering' && SkyPortal.state !== 'entered') {
+            GameBoardScene.triggerLimitedHint(game.state);
+          }
         });
       }
       if (this.dom.ctrlPause) {
-        this.dom.ctrlPause.addEventListener('click', () => game.togglePause());
+        this.dom.ctrlPause.addEventListener('click', () => {
+          if (SkyPortal.state !== 'entering' && SkyPortal.state !== 'entered') {
+            game.togglePause();
+          }
+        });
       }
       if (this.dom.ctrlReset) {
         this.dom.ctrlReset.addEventListener('click', () => {
-          GameBoardScene.resetBoardState(game.state);
-          this.sync(game.state);
-          this.notify('Chart Reset', 'All rings, mirrors, and marginalia restored.', 'gold', 2000);
+          if (SkyPortal.state !== 'entering' && SkyPortal.state !== 'entered') {
+            GameBoardScene.resetBoardState(game.state);
+            this.sync(game.state);
+            this.notify('Chart Reset', 'All rings, mirrors, and marginalia restored.', 'gold', 2000);
+          }
         });
       }
       if (this.dom.ctrlSound) {
@@ -6733,6 +6819,9 @@
       const targetModal = document.getElementById(`modal-${modalKey}`);
       if (!backdrop || !targetModal) return;
 
+      StarWheel.draggingLayerId = null;
+      MirrorPanels.pressedSwitchId = null;
+
       this.lastTriggerEl = triggerEl;
       document.querySelectorAll('.folio-modal').forEach((el) => {
         el.hidden = el !== targetModal;
@@ -6973,6 +7062,7 @@
     },
 
     togglePause() {
+      if (SkyPortal.state === 'entering' || SkyPortal.state === 'entered') return;
       if (this.state.mode === GAME_STATES.ACTIVE) {
         this.setMode(GAME_STATES.PAUSED);
       } else if (this.state.mode === GAME_STATES.PAUSED) {
