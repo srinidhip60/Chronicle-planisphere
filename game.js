@@ -39,7 +39,7 @@
 
   const CONFIG = Object.freeze({
     title: 'Parchment Planisphere',
-    phaseLabel: 'Phase 5 — Wheel Rotation',
+    phaseLabel: 'Phase 6 — Mirror Panels',
     maxDeltaSeconds: 0.05,
     maxDpr: 2,
     ambientStarCount: 96,
@@ -404,7 +404,7 @@
 
       // 2. Faded astronomical illustrations & subtle constellations in wide wings
       const outerWing = cx - x - puzzleRadius * 1.15 - inset;
-      if (outerWing >= 54) {
+      if (outerWing >= 78) {
         this.renderWingIllustrations(ctx, board, inset, outerWing);
       }
 
@@ -1617,6 +1617,37 @@
     },
 
     /**
+     * Reusable star-beam prism emitter gem on the Star Wheel.
+     */
+    drawEmitterNode(ctx, cx, cy, ringR, angle) {
+      const pos = MathUtils.polarToCartesian(cx, cy, ringR, angle);
+      ctx.save();
+      const glow = ctx.createRadialGradient(pos.x, pos.y, 0, pos.x, pos.y, 10);
+      glow.addColorStop(0, 'rgba(250, 246, 237, 0.95)');
+      glow.addColorStop(0.45, 'rgba(242, 212, 121, 0.55)');
+      glow.addColorStop(1, 'rgba(212, 175, 55, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, 10, 0, MathUtils.TAU);
+      ctx.fill();
+
+      ctx.translate(pos.x, pos.y);
+      ctx.rotate(angle);
+      ctx.fillStyle = PALETTE.ivory;
+      ctx.strokeStyle = PALETTE.goldBright;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(4.5, 0);
+      ctx.lineTo(0, 3.2);
+      ctx.lineTo(-4.5, 0);
+      ctx.lineTo(0, -3.2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    },
+
+    /**
      * Reusable central rotating hub renderer.
      */
     drawRotatingHub(ctx, cx, cy, hubR, rotation, flags = {}) {
@@ -1775,6 +1806,12 @@
         (midR2 - midR1) * 0.5,
         layerMiddle.angle
       );
+
+      // Emitter prism nodes on Outer & Middle rings that feed the 4 Mirror Panels
+      this.drawEmitterNode(ctx, cx, cy, glyphRadius, layerOuter.angle);
+      this.drawEmitterNode(ctx, cx, cy, glyphRadius, layerOuter.angle + Math.PI);
+      this.drawEmitterNode(ctx, cx, cy, (midR1 + midR2) * 0.5, layerMiddle.angle - Math.PI / 6);
+      this.drawEmitterNode(ctx, cx, cy, (midR1 + midR2) * 0.5, layerMiddle.angle + (5 * Math.PI) / 6);
 
       // 4. Layer 2 — Inner Planisphere Rete Ring (Ivory & Brushed Gold Filigree)
       const inR1 = radius * layerInner.innerRatio;
@@ -2154,11 +2191,519 @@
   };
 
   /* =========================================================================
-     10. Phase 2–5: Centered 2D Parchment Game Board & Wheel Rotation Gameplay
+     9b. Mirror Panel Mechanism & Constellation Alignment System
+     ========================================================================= */
+  const MirrorPanels = {
+    STEP_RAD: Math.PI / 4, // Exactly 45 degrees per switch toggle
+    TOGGLE_DEBOUNCE_MS: 160,
+
+    panels: [
+      {
+        id: 'M1',
+        roman: 'I',
+        stationAngle: -Math.PI / 6, // -30° (NE)
+        sourceRing: 'middle',
+        emitterOffsets: [-Math.PI / 6, (5 * Math.PI) / 6],
+        initialNormal: Math.PI / 2, // 90°
+        targetNormal: Math.PI, // 180°
+        switchOffset: { rx: 1.15, ry: -0.28 },
+        angle: Math.PI / 2,
+        targetAngle: Math.PI / 2,
+        isRotating: false,
+        toggleSide: -1,
+        leverVisual: -1,
+        lastToggleMs: 0,
+        snapFlash: 0,
+        wheelAligned: false,
+        mirrorAligned: false,
+        isAligned: false,
+      },
+      {
+        id: 'M2',
+        roman: 'II',
+        stationAngle: Math.PI / 6, // +30° (SE)
+        sourceRing: 'outer',
+        emitterOffsets: [0, Math.PI],
+        initialNormal: Math.PI / 2, // 90°
+        targetNormal: Math.PI, // 180°
+        switchOffset: { rx: 1.15, ry: 0.28 },
+        angle: Math.PI / 2,
+        targetAngle: Math.PI / 2,
+        isRotating: false,
+        toggleSide: -1,
+        leverVisual: -1,
+        lastToggleMs: 0,
+        snapFlash: 0,
+        wheelAligned: false,
+        mirrorAligned: false,
+        isAligned: false,
+      },
+      {
+        id: 'M3',
+        roman: 'III',
+        stationAngle: (5 * Math.PI) / 6, // +150° (SW)
+        sourceRing: 'middle',
+        emitterOffsets: [-Math.PI / 6, (5 * Math.PI) / 6],
+        initialNormal: (3 * Math.PI) / 2, // 270°
+        targetNormal: 0, // 0°
+        switchOffset: { rx: -1.15, ry: 0.28 },
+        angle: (3 * Math.PI) / 2,
+        targetAngle: (3 * Math.PI) / 2,
+        isRotating: false,
+        toggleSide: -1,
+        leverVisual: -1,
+        lastToggleMs: 0,
+        snapFlash: 0,
+        wheelAligned: false,
+        mirrorAligned: false,
+        isAligned: false,
+      },
+      {
+        id: 'M4',
+        roman: 'IV',
+        stationAngle: -(5 * Math.PI) / 6, // -150° (NW)
+        sourceRing: 'outer',
+        emitterOffsets: [0, Math.PI],
+        initialNormal: (7 * Math.PI) / 4, // 315°
+        targetNormal: 0, // 0°
+        switchOffset: { rx: -1.15, ry: -0.28 },
+        angle: (7 * Math.PI) / 4,
+        targetAngle: (7 * Math.PI) / 4,
+        isRotating: false,
+        toggleSide: -1,
+        leverVisual: -1,
+        lastToggleMs: 0,
+        snapFlash: 0,
+        wheelAligned: false,
+        mirrorAligned: false,
+        isAligned: false,
+      },
+    ],
+    hoveredSwitchId: null,
+    hoveredMirrorId: null,
+    pressedSwitchId: null,
+    focusedMirrorId: 'M1',
+
+    reset() {
+      for (let i = 0; i < this.panels.length; i++) {
+        const p = this.panels[i];
+        p.angle = p.initialNormal;
+        p.targetAngle = p.initialNormal;
+        p.isRotating = false;
+        p.toggleSide = -1;
+        p.leverVisual = -1;
+        p.lastToggleMs = 0;
+        p.snapFlash = 0;
+        p.wheelAligned = false;
+        p.mirrorAligned = false;
+        p.isAligned = false;
+      }
+      this.hoveredSwitchId = null;
+      this.hoveredMirrorId = null;
+      this.pressedSwitchId = null;
+      this.focusedMirrorId = 'M1';
+      this.evaluateAlignment();
+    },
+
+    getById(id) {
+      for (let i = 0; i < this.panels.length; i++) {
+        if (this.panels[i].id === id) return this.panels[i];
+      }
+      return null;
+    },
+
+    getOrientationDegrees(panel) {
+      const norm = MathUtils.normalizeAngle(panel.angle);
+      return Math.round((norm * 180) / Math.PI) % 360;
+    },
+
+    computeReflectionDir(inAngle, normalAngle) {
+      const ux = Math.cos(inAngle);
+      const uy = Math.sin(inAngle);
+      const nx = Math.cos(normalAngle);
+      const ny = Math.sin(normalAngle);
+      const dot = ux * nx + uy * ny;
+
+      // Beam must strike the silvered front face of the mirror
+      if (dot >= -0.15) {
+        return { hitsFront: false, x: 0, y: 0 };
+      }
+      return {
+        hitsFront: true,
+        x: ux - 2 * dot * nx,
+        y: uy - 2 * dot * ny,
+      };
+    },
+
+    getStationGeometry(panel, board) {
+      const { cx, cy, puzzleRadius } = board;
+      const mirrorDist = puzzleRadius * 1.22;
+      const mirrorPos = MathUtils.polarToCartesian(cx, cy, mirrorDist, panel.stationAngle);
+      const switchPos = {
+        x: cx + panel.switchOffset.rx * puzzleRadius,
+        y: cy + panel.switchOffset.ry * puzzleRadius,
+      };
+      const targetRef = this.computeReflectionDir(panel.stationAngle, panel.targetNormal);
+      const receptorDist = puzzleRadius * 0.36;
+      const receptorPos = {
+        x: mirrorPos.x + targetRef.x * receptorDist,
+        y: mirrorPos.y + targetRef.y * receptorDist,
+      };
+
+      const mirrorRadius = MathUtils.clamp(puzzleRadius * 0.115, 13, 24);
+      const switchRadius = MathUtils.clamp(puzzleRadius * 0.095, 11, 19);
+      const receptorRadius = MathUtils.clamp(puzzleRadius * 0.08, 9, 16);
+
+      return {
+        mirrorPos,
+        switchPos,
+        receptorPos,
+        mirrorRadius,
+        switchRadius,
+        receptorRadius,
+        receptorDist,
+      };
+    },
+
+    hitTestSwitch(px, py, board) {
+      for (let i = 0; i < this.panels.length; i++) {
+        const panel = this.panels[i];
+        const geo = this.getStationGeometry(panel, board);
+        if (MathUtils.distance(px, py, geo.switchPos.x, geo.switchPos.y) <= geo.switchRadius + 6) {
+          return panel.id;
+        }
+      }
+      return null;
+    },
+
+    hitTestMirror(px, py, board) {
+      for (let i = 0; i < this.panels.length; i++) {
+        const panel = this.panels[i];
+        const geo = this.getStationGeometry(panel, board);
+        if (MathUtils.distance(px, py, geo.mirrorPos.x, geo.mirrorPos.y) <= geo.mirrorRadius + 6) {
+          return panel.id;
+        }
+      }
+      return null;
+    },
+
+    /**
+     * Toggles the designated switch and rotates its connected mirror by exactly 45°.
+     * Rejects overlapping calls while the mirror is animating or within debounce window.
+     */
+    toggleSwitch(id, nowMs = performance.now()) {
+      const panel = this.getById(id);
+      if (!panel) return null;
+
+      if (panel.isRotating || nowMs - panel.lastToggleMs < this.TOGGLE_DEBOUNCE_MS) {
+        return null;
+      }
+
+      panel.lastToggleMs = nowMs;
+      panel.toggleSide *= -1;
+      panel.targetAngle += this.STEP_RAD; // Exactly +45 degrees
+      panel.isRotating = true;
+      this.focusedMirrorId = panel.id;
+      return panel;
+    },
+
+    evaluateAlignment() {
+      let alignedCount = 0;
+      for (let i = 0; i < this.panels.length; i++) {
+        const p = this.panels[i];
+        const ring = StarWheel.layers[p.sourceRing];
+        let wheelMatch = false;
+
+        if (ring) {
+          for (let e = 0; e < p.emitterOffsets.length; e++) {
+            const emitterWorld = ring.angle + p.emitterOffsets[e];
+            if (Math.abs(MathUtils.wrapAngleDelta(emitterWorld - p.stationAngle)) < 0.085) {
+              wheelMatch = true;
+              break;
+            }
+          }
+        }
+
+        const mirrorMatch =
+          !p.isRotating &&
+          Math.abs(MathUtils.wrapAngleDelta(p.angle - p.targetNormal)) < 0.06;
+
+        p.wheelAligned = wheelMatch;
+        p.mirrorAligned = mirrorMatch;
+        p.isAligned = wheelMatch && mirrorMatch;
+        if (p.isAligned) alignedCount += 1;
+      }
+      return alignedCount;
+    },
+
+    update(dt, isActive) {
+      if (!isActive) return 0;
+
+      const rotLerp = 1 - Math.exp(-18 * dt);
+      for (let i = 0; i < this.panels.length; i++) {
+        const p = this.panels[i];
+
+        if (p.snapFlash > 0) {
+          p.snapFlash = Math.max(0, p.snapFlash - dt * 2.5);
+        }
+
+        p.leverVisual = MathUtils.lerp(p.leverVisual, p.toggleSide, Math.min(1, dt * 16));
+
+        const diff = p.targetAngle - p.angle;
+        if (Math.abs(diff) > 0.001) {
+          p.angle = MathUtils.lerp(p.angle, p.targetAngle, rotLerp);
+        } else if (p.isRotating) {
+          p.angle = p.targetAngle;
+          p.isRotating = false;
+          p.snapFlash = 1;
+        }
+      }
+
+      return this.evaluateAlignment();
+    },
+  };
+
+  const MirrorPanelRenderer = {
+    renderAll(ctx, board) {
+      for (let i = 0; i < MirrorPanels.panels.length; i++) {
+        const panel = MirrorPanels.panels[i];
+        const geo = MirrorPanels.getStationGeometry(panel, board);
+
+        this.renderConduit(ctx, panel, geo);
+        this.renderConstellationBeam(ctx, panel, geo, board);
+        this.renderReceptor(ctx, panel, geo);
+        this.renderMirrorHousing(ctx, panel, geo);
+        this.renderSwitchMedallion(ctx, panel, geo);
+      }
+    },
+
+    renderConduit(ctx, panel, geo) {
+      const active =
+        MirrorPanels.hoveredSwitchId === panel.id ||
+        MirrorPanels.hoveredMirrorId === panel.id ||
+        panel.isAligned;
+
+      ctx.save();
+      ctx.strokeStyle = panel.isAligned
+        ? 'rgba(212, 175, 55, 0.85)'
+        : active
+          ? 'rgba(154, 118, 28, 0.72)'
+          : 'rgba(154, 118, 28, 0.38)';
+      ctx.lineWidth = active ? 1.8 : 1.2;
+      ctx.setLineDash(panel.isAligned ? [] : [3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(geo.switchPos.x, geo.switchPos.y);
+      ctx.lineTo(geo.mirrorPos.x, geo.mirrorPos.y);
+      ctx.stroke();
+      ctx.restore();
+    },
+
+    renderConstellationBeam(ctx, panel, geo, board) {
+      const { cx, cy, puzzleRadius } = board;
+      const wheelEdge = MathUtils.polarToCartesian(cx, cy, puzzleRadius * 0.93, panel.stationAngle);
+
+      // Incoming starlight beam from Star Wheel emitter to Mirror Panel
+      if (panel.wheelAligned) {
+        ctx.save();
+        ctx.strokeStyle = panel.isAligned
+          ? 'rgba(242, 212, 121, 0.92)'
+          : 'rgba(250, 246, 237, 0.52)';
+        ctx.lineWidth = panel.isAligned ? 2.6 : 1.6;
+        ctx.beginPath();
+        ctx.moveTo(wheelEdge.x, wheelEdge.y);
+        ctx.lineTo(geo.mirrorPos.x, geo.mirrorPos.y);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Outgoing reflected sightline or energized reflection ray
+      const ref = MirrorPanels.computeReflectionDir(panel.stationAngle, panel.angle);
+      if (!ref.hitsFront) return;
+
+      const beamLen = geo.receptorDist * (panel.isAligned ? 1 : 0.85);
+      const endX = geo.mirrorPos.x + ref.x * beamLen;
+      const endY = geo.mirrorPos.y + ref.y * beamLen;
+
+      ctx.save();
+      if (panel.isAligned) {
+        ctx.strokeStyle = 'rgba(242, 212, 121, 0.95)';
+        ctx.lineWidth = 2.8;
+        ctx.shadowColor = 'rgba(242, 212, 121, 0.75)';
+        ctx.shadowBlur = 10;
+      } else if (panel.wheelAligned) {
+        ctx.strokeStyle = 'rgba(212, 175, 55, 0.58)';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([4, 4]);
+      } else {
+        ctx.strokeStyle = 'rgba(108, 81, 18, 0.28)';
+        ctx.lineWidth = 1.1;
+        ctx.setLineDash([2, 4]);
+      }
+
+      ctx.beginPath();
+      ctx.moveTo(geo.mirrorPos.x, geo.mirrorPos.y);
+      ctx.lineTo(endX, endY);
+      ctx.stroke();
+      ctx.restore();
+    },
+
+    renderReceptor(ctx, panel, geo) {
+      const { x, y } = geo.receptorPos;
+      const r = geo.receptorRadius;
+
+      if (panel.isAligned) {
+        const aura = ctx.createRadialGradient(x, y, 0, x, y, r * 1.9);
+        aura.addColorStop(0, 'rgba(242, 212, 121, 0.55)');
+        aura.addColorStop(1, 'rgba(242, 212, 121, 0)');
+        DrawUtils.drawCircle(ctx, x, y, r * 1.9, { fill: aura });
+      }
+
+      DrawUtils.drawCircle(ctx, x, y, r, {
+        fill: panel.isAligned ? PALETTE.navyDeep : 'rgba(19, 30, 61, 0.82)',
+        stroke: panel.isAligned ? PALETTE.goldBright : PALETTE.goldAntique,
+        lineWidth: panel.isAligned ? 2 : 1.2,
+      });
+
+      // Miniature constellation star seal inside receptor
+      DrawUtils.drawStarSparkle(
+        ctx,
+        x,
+        y,
+        r * 0.45,
+        panel.isAligned ? 1 : 0.45,
+        panel.isAligned ? PALETTE.goldBright : PALETTE.ivoryMuted
+      );
+    },
+
+    renderMirrorHousing(ctx, panel, geo) {
+      const { x, y } = geo.mirrorPos;
+      const r = geo.mirrorRadius;
+      const isFocused =
+        MirrorPanels.hoveredMirrorId === panel.id ||
+        MirrorPanels.hoveredSwitchId === panel.id ||
+        MirrorPanels.focusedMirrorId === panel.id;
+
+      // Subtle gimbal base on parchment
+      DrawUtils.drawCircle(ctx, x, y, r * 1.18, {
+        fill: 'rgba(11, 19, 43, 0.14)',
+        stroke:
+          panel.isAligned || panel.snapFlash > 0.1
+            ? PALETTE.goldBright
+            : isFocused
+              ? PALETTE.gold
+              : 'rgba(154, 118, 28, 0.45)',
+        lineWidth: isFocused || panel.isAligned ? 1.5 : 1,
+      });
+
+      // Rotating bevelled brass-and-silvered-ivory mirror prism
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(panel.angle);
+
+      const prismW = r * 0.52;
+      const prismH = r * 1.48;
+
+      // Dark navy housing back
+      DrawUtils.drawRoundedRect(ctx, -prismW * 0.72, -prismH * 0.5, prismW, prismH, 3, {
+        fill: PALETTE.navyDeep,
+        stroke: PALETTE.goldAntique,
+        lineWidth: 1.4,
+      });
+
+      // Reflective silvered-ivory front mirror face (+X side is the normal direction)
+      ctx.fillStyle = panel.isAligned ? PALETTE.goldBright : PALETTE.ivory;
+      ctx.strokeStyle = PALETTE.gold;
+      ctx.lineWidth = 1;
+      ctx.fillRect(prismW * 0.08, -prismH * 0.44, prismW * 0.42, prismH * 0.88);
+      ctx.strokeRect(prismW * 0.08, -prismH * 0.44, prismW * 0.42, prismH * 0.88);
+
+      // Gold normal-direction indicator chevron
+      ctx.fillStyle = panel.isAligned ? PALETTE.goldBright : PALETTE.gold;
+      ctx.beginPath();
+      ctx.moveTo(prismW * 0.96, 0);
+      ctx.lineTo(prismW * 0.54, -3.5);
+      ctx.lineTo(prismW * 0.54, 3.5);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.restore();
+
+      // Orientation angle label right beside the mirror housing
+      const degStr = String(MirrorPanels.getOrientationDegrees(panel)).padStart(3, '0');
+      const fontSize = MathUtils.clamp(Math.round(r * 0.58), 9, 11);
+      const labelDirY = panel.stationAngle < 0 ? -1 : 1;
+
+      ctx.save();
+      ctx.font = `700 ${fontSize}px "Palatino Linotype", "Book Antiqua", Georgia, serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = panel.isAligned ? PALETTE.goldDeep : PALETTE.ink;
+      ctx.fillText(
+        `${panel.roman} · ${degStr}°`,
+        x,
+        y + labelDirY * (r + fontSize * 0.95)
+      );
+      ctx.restore();
+    },
+
+    renderSwitchMedallion(ctx, panel, geo) {
+      const { x, y } = geo.switchPos;
+      const r = geo.switchRadius;
+      const hovered = MirrorPanels.hoveredSwitchId === panel.id;
+      const pressed = MirrorPanels.pressedSwitchId === panel.id;
+
+      if (hovered) {
+        DrawUtils.drawCircle(ctx, x, y, r * 1.32, {
+          fill: 'rgba(212, 175, 55, 0.24)',
+        });
+      }
+
+      // Brass switch medallion socket
+      DrawUtils.drawCircle(ctx, x, y, r, {
+        fill: pressed ? PALETTE.navySurface : PALETTE.navyDeep,
+        stroke: hovered || panel.isAligned ? PALETTE.goldBright : PALETTE.gold,
+        lineWidth: hovered ? 2.2 : 1.6,
+      });
+
+      // Mechanical brass toggle lever arm
+      const leverAngle = panel.leverVisual * 0.55;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(leverAngle);
+
+      ctx.strokeStyle = PALETTE.goldBright;
+      ctx.lineWidth = Math.max(2, r * 0.22);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(0, r * 0.2);
+      ctx.lineTo(0, -r * 0.62);
+      ctx.stroke();
+
+      DrawUtils.drawCircle(ctx, 0, -r * 0.62, Math.max(2.4, r * 0.22), {
+        fill: PALETTE.ivory,
+        stroke: PALETTE.goldAntique,
+        lineWidth: 0.9,
+      });
+      ctx.restore();
+
+      // Switch numeral tag
+      const tagSize = MathUtils.clamp(Math.round(r * 0.64), 8, 10);
+      ctx.save();
+      ctx.font = `700 ${tagSize}px "Palatino Linotype", "Book Antiqua", Georgia, serif`;
+      ctx.fillStyle = PALETTE.ink;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`SW ${panel.roman}`, x, y + r + tagSize * 0.9);
+      ctx.restore();
+    },
+  };
+
+  /* =========================================================================
+     10. Phase 2–6: Centered 2D Parchment Game Board & Mirror Alignment Gameplay
          (Input, Update, and Rendering cleanly separated)
      ========================================================================= */
   const GameBoardScene = PhaseRegistry.register({
-    id: 'phase-5-wheel-rotation',
+    id: 'phase-6-mirror-panels',
     hoveringPuzzleArea: false,
     pulseWave: 0,
     inspectFlash: 0,
@@ -2170,11 +2715,12 @@
 
     resetBoardState(state) {
       StarWheel.reset();
+      MirrorPanels.reset();
       this.pulseWave = 0;
       this.inspectFlash = 0;
       if (state && state.session) {
         state.session.elapsedSeconds = 0;
-        state.session.completedSteps = 0;
+        state.session.completedSteps = MirrorPanels.evaluateAlignment();
       }
       this.updateStatusReadout(state);
     },
@@ -2231,8 +2777,10 @@
       }
       if (StarWheel.draggingLayerId) {
         viewport.canvas.style.cursor = 'grabbing';
-      } else if (StarWheel.hoveredLayerId === 'hub') {
+      } else if (MirrorPanels.hoveredSwitchId || StarWheel.hoveredLayerId === 'hub') {
         viewport.canvas.style.cursor = 'pointer';
+      } else if (MirrorPanels.hoveredMirrorId) {
+        viewport.canvas.style.cursor = 'help';
       } else if (StarWheel.hoveredLayerId) {
         viewport.canvas.style.cursor = 'grab';
       } else {
@@ -2245,6 +2793,9 @@
       if (state.mode !== GAME_STATES.ACTIVE && state.mode !== GAME_STATES.PAUSED) {
         this.hoveringPuzzleArea = false;
         StarWheel.hoveredLayerId = null;
+        MirrorPanels.hoveredSwitchId = null;
+        MirrorPanels.hoveredMirrorId = null;
+        MirrorPanels.pressedSwitchId = null;
         this.syncWheelCursor(viewport, state);
         return;
       }
@@ -2263,25 +2814,63 @@
           this.lastDragTime = now;
 
           if (StarWheel.draggingLayerId) {
-            // Lock hover to dragged layer to prevent overlapping ring flicker
             StarWheel.hoveredLayerId = StarWheel.draggingLayerId;
+            MirrorPanels.hoveredSwitchId = null;
+            MirrorPanels.hoveredMirrorId = null;
             StarWheel.updateDrag(action.pointer.x, action.pointer.y, cx, cy, dragDt);
             this.updateStatusReadout(state);
-          } else {
-            StarWheel.hoveredLayerId = StarWheel.hitTest(
+          } else if (!MirrorPanels.pressedSwitchId) {
+            MirrorPanels.hoveredSwitchId = MirrorPanels.hitTestSwitch(
               action.pointer.x,
               action.pointer.y,
-              cx,
-              cy,
-              puzzleRadius
+              viewport.board
             );
+            MirrorPanels.hoveredMirrorId = MirrorPanels.hoveredSwitchId
+              ? null
+              : MirrorPanels.hitTestMirror(action.pointer.x, action.pointer.y, viewport.board);
+            StarWheel.hoveredLayerId =
+              MirrorPanels.hoveredSwitchId || MirrorPanels.hoveredMirrorId
+                ? null
+                : StarWheel.hitTest(action.pointer.x, action.pointer.y, cx, cy, puzzleRadius);
           }
           this.syncWheelCursor(viewport, state);
         }
       }
 
       if (action.type === 'pointerdown' && state.mode === GAME_STATES.ACTIVE) {
-        if (StarWheel.draggingLayerId) return; // Guard overlapping grab
+        if (StarWheel.draggingLayerId || MirrorPanels.pressedSwitchId) return;
+
+        // 1. Check Mirror Switch Medallions first
+        const switchId = MirrorPanels.hitTestSwitch(
+          action.pointer.x,
+          action.pointer.y,
+          viewport.board
+        );
+        if (switchId) {
+          MirrorPanels.pressedSwitchId = switchId;
+          MirrorPanels.hoveredSwitchId = switchId;
+          this.syncWheelCursor(viewport, state);
+          return;
+        }
+
+        // 2. Check Mirror Housing inspection
+        const mirrorId = MirrorPanels.hitTestMirror(
+          action.pointer.x,
+          action.pointer.y,
+          viewport.board
+        );
+        if (mirrorId) {
+          MirrorPanels.focusedMirrorId = mirrorId;
+          const m = MirrorPanels.getById(mirrorId);
+          if (m) {
+            const deg = String(MirrorPanels.getOrientationDegrees(m)).padStart(3, '0');
+            GameApp.setStatusText(`Mirror ${m.roman} · ${deg}° (Click SW ${m.roman})`);
+            this.lastStatusLabel = '';
+          }
+          return;
+        }
+
+        // 3. Otherwise begin Star Wheel interaction
         this.lastDragTime = performance.now();
         const selected = StarWheel.beginDrag(
           action.pointer.x,
@@ -2299,6 +2888,32 @@
       }
 
       if (action.type === 'pointerup') {
+        if (MirrorPanels.pressedSwitchId) {
+          const targetSwitchId = MirrorPanels.pressedSwitchId;
+          MirrorPanels.pressedSwitchId = null;
+
+          if (state.mode === GAME_STATES.ACTIVE) {
+            const releaseSwitchId = MirrorPanels.hitTestSwitch(
+              action.pointer.x,
+              action.pointer.y,
+              viewport.board
+            );
+            if (releaseSwitchId === targetSwitchId) {
+              const toggled = MirrorPanels.toggleSwitch(targetSwitchId, performance.now());
+              if (toggled) {
+                const nextDeg = String(
+                  Math.round((MathUtils.normalizeAngle(toggled.targetAngle) * 180) / Math.PI) % 360
+                ).padStart(3, '0');
+                GameApp.setStatusText(`Mirror ${toggled.roman} → ${nextDeg}°`);
+                this.lastStatusLabel = '';
+              }
+            }
+            MirrorPanels.hoveredSwitchId = releaseSwitchId;
+          }
+          this.syncWheelCursor(viewport, state);
+          return;
+        }
+
         const { clickedHub, steppedLayer } = StarWheel.endDrag(action.pointer.x, cx);
         if (clickedHub) {
           this.triggerInspectPulse();
@@ -2320,6 +2935,8 @@
       }
 
       if (action.type === 'keydown') {
+        if (action.event.repeat) return; // Prevent multiple triggers on held key
+
         if (action.code === 'KeyR') {
           this.resetBoardState(state);
           HudController.sync(state);
@@ -2344,6 +2961,24 @@
           } else if (action.code === 'Digit4') {
             StarWheel.selectById('hub');
             this.updateStatusReadout(state);
+          } else if (
+            action.code === 'Digit5' ||
+            action.code === 'Digit6' ||
+            action.code === 'Digit7' ||
+            action.code === 'Digit8'
+          ) {
+            const idx = Number(action.code.slice(-1)) - 5;
+            const targetMirror = MirrorPanels.panels[idx];
+            if (targetMirror) {
+              const toggled = MirrorPanels.toggleSwitch(targetMirror.id, performance.now());
+              if (toggled) {
+                const nextDeg = String(
+                  Math.round((MathUtils.normalizeAngle(toggled.targetAngle) * 180) / Math.PI) % 360
+                ).padStart(3, '0');
+                GameApp.setStatusText(`Mirror ${toggled.roman} → ${nextDeg}°`);
+                this.lastStatusLabel = '';
+              }
+            }
           }
         }
       }
@@ -2356,7 +2991,13 @@
       if (state.mode === GAME_STATES.ACTIVE) {
         state.session.elapsedSeconds += dt;
         StarWheel.update(dt, true);
-        this.updateStatusReadout(state);
+        const alignedCount = MirrorPanels.update(dt, true);
+        if (state.session) {
+          state.session.completedSteps = alignedCount;
+        }
+        if (StarWheel.draggingLayerId) {
+          this.updateStatusReadout(state);
+        }
       }
 
       if (this.pulseWave > 0) {
@@ -2498,6 +3139,9 @@
 
       // Render the centered multi-layer interactive star wheel
       StarWheelRenderer.render(ctx, cx, cy, puzzleRadius, StarWheel, this.pulseWave);
+
+      // Render interactive mirror panels, switches, reflections & constellation receptors
+      MirrorPanelRenderer.renderAll(ctx, board);
     },
 
     renderCardinalCompassLabels(ctx, cx, cy, ringR) {
@@ -2772,7 +3416,7 @@
         levelLabel: 'I · Dawn',
         elapsedSeconds: 0,
         completedSteps: 0,
-        totalSteps: 3,
+        totalSteps: 4,
       },
     },
     dom: {},
@@ -2893,6 +3537,9 @@
       if (nextMode !== GAME_STATES.ACTIVE) {
         StarWheel.draggingLayerId = null;
         StarWheel.hoveredLayerId = null;
+        MirrorPanels.pressedSwitchId = null;
+        MirrorPanels.hoveredSwitchId = null;
+        MirrorPanels.hoveredMirrorId = null;
         GameBoardScene.syncWheelCursor(Viewport, this.state);
       }
 
@@ -2962,6 +3609,8 @@
     ManuscriptDecor,
     StarWheelRenderer,
     StarWheel,
+    MirrorPanels,
+    MirrorPanelRenderer,
     AssetRegistry,
     PhaseRegistry,
     Viewport,
