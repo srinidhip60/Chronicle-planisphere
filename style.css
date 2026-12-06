@@ -104,7 +104,9 @@ body {
 }
 
 .game-shell[data-state="boot"] .game-hud-top,
-.game-shell[data-state="title"] .game-hud-top {
+.game-shell[data-state="title"] .game-hud-top,
+.game-shell[data-state="boot"] .hud-toast,
+.game-shell[data-state="title"] .hud-toast {
   opacity: 0;
   visibility: hidden;
   transform: translateY(-10px);
@@ -181,8 +183,197 @@ body {
 
 .hud-metric--timer {
   align-items: center;
-  min-width: 88px;
+  min-width: 92px;
   border-color: rgba(242, 212, 121, 0.52);
+  transition: border-color 240ms ease, box-shadow 240ms ease;
+}
+
+.hud-metric--timer.is-warning {
+  border-color: rgba(218, 152, 56, 0.72);
+}
+
+.hud-metric--timer.is-low {
+  border-color: rgba(214, 108, 78, 0.88);
+  animation: inkUrgencyPulse 1.15s ease-in-out infinite;
+}
+
+.hud-metric--timer.is-low .hud-timer-value {
+  color: #f3a68d;
+}
+
+.hud-metric--level {
+  min-width: 132px;
+  gap: 0.25rem;
+}
+
+.hud-level-pips {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+}
+
+.hud-level-pip {
+  width: 16px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(250, 246, 237, 0.16);
+  border: 1px solid rgba(212, 175, 55, 0.26);
+  transition: background-color 220ms ease, border-color 220ms ease, box-shadow 220ms ease;
+}
+
+.hud-level-pip.is-done {
+  background: var(--color-gold);
+  border-color: var(--color-gold-bright);
+}
+
+.hud-level-pip.is-active {
+  background: var(--color-ivory);
+  border-color: var(--color-gold-bright);
+  box-shadow: 0 0 8px rgba(242, 212, 121, 0.65);
+}
+
+.hud-progress-pips {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.hud-const-pip {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1px solid rgba(212, 175, 55, 0.52);
+  background: rgba(250, 246, 237, 0.08);
+  transition: transform 220ms ease, background-color 220ms ease, box-shadow 220ms ease;
+}
+
+.hud-const-pip.is-discovered {
+  background: var(--color-gold);
+  border-color: var(--color-gold-bright);
+}
+
+.hud-const-pip.is-aligned {
+  background: var(--color-ivory);
+  border-color: var(--color-gold-bright);
+  box-shadow: 0 0 8px rgba(242, 212, 121, 0.85);
+  transform: scale(1.15);
+}
+
+.hud-metric--portal {
+  min-width: 108px;
+  gap: 0.2rem;
+  transition: border-color 240ms ease, box-shadow 240ms ease;
+}
+
+.hud-portal-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+}
+
+.hud-portal-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(148, 163, 184, 0.45);
+  border: 1px solid rgba(212, 175, 55, 0.42);
+  transition: background-color 240ms ease, box-shadow 240ms ease;
+}
+
+.hud-metric--portal.is-opening,
+.hud-metric--portal.is-unlocked {
+  border-color: rgba(96, 165, 250, 0.85);
+  box-shadow: 0 8px 22px rgba(4, 8, 22, 0.55), 0 0 16px rgba(96, 165, 250, 0.32);
+}
+
+.hud-metric--portal.is-opening .hud-portal-dot,
+.hud-metric--portal.is-unlocked .hud-portal-dot {
+  background: #93c5fd;
+  border-color: var(--color-ivory);
+  box-shadow: 0 0 10px rgba(147, 197, 253, 0.95);
+}
+
+.hud-metric--portal.is-unlocked .hud-portal-value {
+  color: #bae6fd;
+}
+
+.hud-metric--portal.is-entered {
+  border-color: var(--color-gold-bright);
+}
+
+.hud-metric--portal.is-entered .hud-portal-dot {
+  background: var(--color-gold-bright);
+  box-shadow: 0 0 10px rgba(242, 212, 121, 0.95);
+}
+
+.hud-toast {
+  position: absolute;
+  top: clamp(3.9rem, 9vh, 4.95rem);
+  left: 50%;
+  transform: translate(-50%, -8px);
+  z-index: 16;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+  max-width: min(92vw, 540px);
+  padding: 0.48rem 1rem;
+  border-radius: 999px;
+  background:
+    var(--parchment-grain),
+    linear-gradient(180deg, rgba(22, 34, 68, 0.94) 0%, rgba(11, 19, 43, 0.97) 100%);
+  border: 1px solid rgba(242, 212, 121, 0.68);
+  box-shadow: 0 12px 26px rgba(4, 8, 22, 0.62);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 240ms ease, transform 240ms var(--ease-celestial);
+}
+
+.hud-toast[hidden] {
+  display: none;
+}
+
+.hud-toast.is-open {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.hud-toast.is-portal {
+  border-color: rgba(147, 197, 253, 0.85);
+}
+
+.hud-toast.is-warning {
+  border-color: rgba(239, 185, 91, 0.88);
+}
+
+.hud-toast.is-danger {
+  border-color: rgba(228, 125, 96, 0.92);
+}
+
+.hud-toast-kicker {
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--color-gold-bright);
+  white-space: nowrap;
+}
+
+.hud-toast.is-portal .hud-toast-kicker {
+  color: #bae6fd;
+}
+
+.hud-toast.is-danger .hud-toast-kicker {
+  color: #f3a68d;
+}
+
+.hud-toast-msg {
+  font-family: var(--font-display);
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--color-ivory);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .hud-metric--ink {
@@ -365,6 +556,15 @@ body {
 
 .ctrl-btn--hint[hidden] {
   display: none;
+}
+
+.ctrl-btn--sound.is-muted {
+  border-color: rgba(214, 108, 78, 0.5);
+  color: rgba(230, 222, 200, 0.72);
+}
+
+.ctrl-btn--sound.is-muted .ctrl-icon {
+  color: #e47d60;
 }
 
 .ctrl-btn:focus-visible {
@@ -1137,7 +1337,8 @@ body {
 
 @media (max-width: 760px) {
   .status-pill,
-  .hud-pill-text {
+  .hud-pill-text,
+  .hud-level-pips {
     display: none;
   }
 
@@ -1148,6 +1349,11 @@ body {
   .hud-metric--progress,
   .hud-metric--ink {
     min-width: 96px;
+  }
+
+  .hud-metric--level,
+  .hud-metric--portal {
+    min-width: 82px;
   }
 
   .hud-metric--timer {

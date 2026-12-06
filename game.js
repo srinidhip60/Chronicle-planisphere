@@ -42,7 +42,7 @@
 
   const CONFIG = Object.freeze({
     title: 'Parchment Planisphere',
-    phaseLabel: 'Phase 15 — Level 5: The Grand Planisphere',
+    phaseLabel: 'Phase 16 — Complete Observatory HUD',
     maxDeltaSeconds: 0.05,
     maxDpr: 2,
     ambientStarCount: 96,
@@ -5088,6 +5088,7 @@
         state.session.activeHintInfo = null;
       }
       this.updateStatusReadout(state);
+      HudController.resetSessionNotifications();
       HudController.sync(state);
     },
 
@@ -5544,6 +5545,13 @@
           const label = constellationState.newlyDiscoveredNames.join(' & ');
           GameApp.setStatusText(`Discovered · ${label}! (+${CONFIG.inkDiscoveryBonus}s Ink)`);
           this.lastStatusLabel = '';
+          const bonusSec = CONFIG.inkDiscoveryBonus * constellationState.newlyDiscoveredNames.length;
+          HudController.notify(
+            'Constellation Awakened',
+            `${label} (+${bonusSec}s Ink)`,
+            'success',
+            2600
+          );
         } else if (StarWheel.draggingLayerId) {
           this.updateStatusReadout(state);
         }
@@ -5578,12 +5586,20 @@
               : 'Sky Portal Awakened · Click Center Portal to Enter'
           );
           this.lastStatusLabel = '';
+          HudController.notify(
+            LevelManager.getCurrentLevel()?.isFinale ? 'Grand Portal Unlocked' : 'Portal Unlocked',
+            'Click the glowing gateway at center (or press Enter) to ascend!',
+            'portal',
+            3600
+          );
         }
 
         const portalStatus = SkyPortal.update(dt);
         if (portalStatus.completedEntry) {
           LevelManager.completeCurrentLevel(state);
           SoundEngine.playVictoryFanfare();
+          const completedTitle = LevelManager.getCurrentLevel()?.title || 'Chart Complete';
+          HudController.notify('Level Complete', `${completedTitle} Harmonized!`, 'success', 3800);
           GameApp.setMode(GAME_STATES.VICTORY);
         } else if (state.session && !state.session.chartCompleted) {
           if (state.session.hintActiveTimer > 0) {
@@ -5595,12 +5611,27 @@
 
           // Gradual urgency: ink evaporates faster as marginalia fades & on higher charts
           const ratio = this.getInkRatio(state);
+          if (ratio <= 0.25 && !HudController.lowInkNotified) {
+            HudController.lowInkNotified = true;
+            HudController.notify(
+              'Urgent · Ink Fading',
+              'Marginalia ink below 25% — align remaining stars quickly!',
+              'warning',
+              3200
+            );
+          }
           const levelDrain = LevelManager.getCurrentLevel()?.inkDrainMultiplier || 1;
           const drainRate = (ratio > 0.55 ? 1 : ratio > 0.25 ? 1.15 : 1.3) * levelDrain;
           state.session.inkRemaining = Math.max(0, state.session.inkRemaining - dt * drainRate);
 
           if (state.session.inkRemaining <= 0) {
             SoundEngine.playGameOver();
+            HudController.notify(
+              'Chart Failed',
+              'Marginalia ink dried out before unlocking the Sky Portal.',
+              'danger',
+              3800
+            );
             GameApp.setMode(GAME_STATES.GAME_OVER);
           }
         }
@@ -5830,20 +5861,32 @@
     lastTimerText: '',
     lastProgressText: '',
     lastLevelText: '',
+    lastLevelPipKey: '',
+    lastProgressPipKey: '',
     lastInkText: '',
     lastInkState: '',
+    lastPortalState: '',
+    lastHintText: '',
+    lastMutedState: null,
+    lowInkNotified: false,
+    toastTimeoutId: 0,
 
     bind(game) {
       this.dom = {
         level: document.getElementById('hud-level'),
+        levelPips: document.getElementById('hud-level-pips'),
+        timerCard: document.getElementById('hud-timer-card'),
         timer: document.getElementById('hud-timer'),
         inkCard: document.getElementById('hud-ink-card'),
         inkText: document.getElementById('hud-ink-text'),
         inkFill: document.getElementById('hud-ink-fill'),
         inkWrap: document.getElementById('hud-ink-bar-wrap'),
         progressText: document.getElementById('hud-progress-text'),
+        progressPips: document.getElementById('hud-progress-pips'),
         progressFill: document.getElementById('hud-progress-fill'),
         progressWrap: document.getElementById('hud-progress-bar-wrap'),
+        portalCard: document.getElementById('hud-portal-card'),
+        portalStatus: document.getElementById('hud-portal-status'),
         ctrlRotateCcw: document.getElementById('ctrl-rotate-ccw'),
         ctrlRotateCw: document.getElementById('ctrl-rotate-cw'),
         ctrlPause: document.getElementById('ctrl-pause'),
@@ -5851,7 +5894,15 @@
         ctrlHint: document.getElementById('ctrl-hint'),
         ctrlHintLabel: document.getElementById('ctrl-hint-label'),
         ctrlReset: document.getElementById('ctrl-reset'),
+        ctrlSound: document.getElementById('ctrl-sound'),
+        ctrlSoundLabel: document.getElementById('ctrl-sound-label'),
+        ctrlSoundWaves: document.getElementById('ctrl-sound-waves'),
+        ctrlSoundMute: document.getElementById('ctrl-sound-mute'),
         ctrlMenu: document.getElementById('ctrl-menu'),
+        hintText: document.getElementById('hint-text'),
+        hudToast: document.getElementById('hud-toast'),
+        hudToastKicker: document.getElementById('hud-toast-kicker'),
+        hudToastMsg: document.getElementById('hud-toast-msg'),
       };
 
       if (this.dom.ctrlRotateCcw) {
@@ -5882,6 +5933,12 @@
         this.dom.ctrlReset.addEventListener('click', () => {
           GameBoardScene.resetBoardState(game.state);
           this.sync(game.state);
+          this.notify('Chart Reset', 'All rings, mirrors, and marginalia restored.', 'gold', 2000);
+        });
+      }
+      if (this.dom.ctrlSound) {
+        this.dom.ctrlSound.addEventListener('click', () => {
+          game.toggleSound();
         });
       }
       if (this.dom.ctrlMenu) {
@@ -5891,17 +5948,122 @@
       }
     },
 
+    resetSessionNotifications() {
+      this.lowInkNotified = false;
+      this.clearNotification();
+    },
+
+    notify(kicker, message, tone = 'gold', durationMs = 2800) {
+      if (!this.dom.hudToast) return;
+      if (this.toastTimeoutId) {
+        window.clearTimeout(this.toastTimeoutId);
+        this.toastTimeoutId = 0;
+      }
+
+      if (this.dom.hudToastKicker) this.dom.hudToastKicker.textContent = kicker;
+      if (this.dom.hudToastMsg) this.dom.hudToastMsg.textContent = message;
+
+      this.dom.hudToast.classList.remove('is-portal', 'is-warning', 'is-danger');
+      if (tone === 'portal' || tone === 'warning' || tone === 'danger') {
+        this.dom.hudToast.classList.add(`is-${tone}`);
+      }
+
+      this.dom.hudToast.hidden = false;
+      requestAnimationFrame(() => {
+        if (this.dom.hudToast) {
+          this.dom.hudToast.classList.add('is-open');
+        }
+      });
+
+      if (durationMs > 0) {
+        this.toastTimeoutId = window.setTimeout(() => {
+          this.clearNotification();
+        }, durationMs);
+      }
+    },
+
+    clearNotification() {
+      if (!this.dom.hudToast) return;
+      if (this.toastTimeoutId) {
+        window.clearTimeout(this.toastTimeoutId);
+        this.toastTimeoutId = 0;
+      }
+      this.dom.hudToast.classList.remove('is-open');
+      window.setTimeout(() => {
+        if (this.dom.hudToast && !this.dom.hudToast.classList.contains('is-open')) {
+          this.dom.hudToast.hidden = true;
+        }
+      }, 240);
+    },
+
+    getContextualHint(state, currentLevel) {
+      if (state.mode === GAME_STATES.PAUSED) {
+        return 'Observatory paused · Press Space or click Resume to continue · M toggles sound';
+      }
+      if (SkyPortal.state === 'entering' || SkyPortal.state === 'entered') {
+        return 'Ascending through the Sky Portal…';
+      }
+      if (SkyPortal.isUnlocked) {
+        return currentLevel && currentLevel.isFinale
+          ? 'Grand Celestial Portal unlocked · Click the center gateway or press Enter!'
+          : 'Sky Portal unlocked · Click the center gateway or press Enter to traverse!';
+      }
+      if (!currentLevel) return '';
+      if (currentLevel.id === 'level-1-awakening') {
+        return 'Level 1 · Drag or rotate the star wheel, then click SW I twice to awaken Lyra';
+      }
+      if (currentLevel.id === 'level-2-astral') {
+        return 'Level 2 · Align Constellation Ring (SW I) & Outer Ring (SW II) for Lyra & Draco';
+      }
+      if (currentLevel.id === 'level-3-zodiac') {
+        return 'Level 3 · Align all 3 rings & trace cross-linked SW I–III conduits to unveil hidden zodiac signs';
+      }
+      if (currentLevel.id === 'level-4-shattered') {
+        return 'Level 4 · Orient mirrors to 45° corners via SW I–IV · Ink fades fast · Press H for Limited Hint';
+      }
+      if (currentLevel.isFinale) {
+        return 'Level 5 · Awaken all 4 hidden guardians + align Center Hub Keystone (000°) · Press H for Hint';
+      }
+      return 'Drag rings to align stars · Toggle switches to rotate mirrors 45° · R to restart';
+    },
+
     sync(state) {
       const session = state.session;
       if (!session) return;
+      const currentLevel = LevelManager.getCurrentLevel();
 
+      // 1. Current Level & 5-Chart Pips
       const levelText = session.levelLabel;
       if (this.dom.level && levelText !== this.lastLevelText) {
         this.dom.level.textContent = levelText;
         this.lastLevelText = levelText;
       }
 
-      const timerText = MathUtils.formatTime(session.elapsedSeconds);
+      if (this.dom.levelPips) {
+        const pipKey = `${LevelManager.currentIndex}:${Array.from(LevelManager.completedLevelIds).join(',')}`;
+        if (pipKey !== this.lastLevelPipKey) {
+          this.lastLevelPipKey = pipKey;
+          this.dom.levelPips.innerHTML = '';
+          for (let i = 0; i < LevelManager.LEVELS.length; i++) {
+            const lvl = LevelManager.LEVELS[i];
+            const pip = document.createElement('span');
+            pip.className = 'hud-level-pip';
+            if (LevelManager.isLevelCompleted(lvl.id)) {
+              pip.classList.add('is-done');
+            }
+            if (i === LevelManager.currentIndex) {
+              pip.classList.add('is-active');
+            }
+            pip.title = lvl.title || lvl.label;
+            this.dom.levelPips.appendChild(pip);
+          }
+        }
+      }
+
+      // 2. Ink Countdown Timer & Gauge Bar
+      const drainMult = (currentLevel && currentLevel.inkDrainMultiplier) || 1;
+      const remainingSec = Math.max(0, Math.ceil(session.inkRemaining / drainMult));
+      const timerText = MathUtils.formatTime(remainingSec);
       if (this.dom.timer && timerText !== this.lastTimerText) {
         this.dom.timer.textContent = timerText;
         this.lastTimerText = timerText;
@@ -5921,15 +6083,20 @@
         }
       }
 
-      if (this.dom.inkCard) {
-        const inkState = inkPct <= 25 ? 'low' : inkPct <= 50 ? 'warning' : 'normal';
-        if (inkState !== this.lastInkState) {
+      const inkState = inkPct <= 25 ? 'low' : inkPct <= 50 ? 'warning' : 'normal';
+      if (inkState !== this.lastInkState) {
+        if (this.dom.inkCard) {
           this.dom.inkCard.classList.toggle('is-warning', inkState === 'warning');
           this.dom.inkCard.classList.toggle('is-low', inkState === 'low');
-          this.lastInkState = inkState;
         }
+        if (this.dom.timerCard) {
+          this.dom.timerCard.classList.toggle('is-warning', inkState === 'warning');
+          this.dom.timerCard.classList.toggle('is-low', inkState === 'low');
+        }
+        this.lastInkState = inkState;
       }
 
+      // 3. Constellation Discovery Progress & Pips
       const progressText = `${session.completedSteps} / ${session.totalSteps}`;
       if (this.dom.progressText && progressText !== this.lastProgressText) {
         this.dom.progressText.textContent = progressText;
@@ -5945,9 +6112,61 @@
         }
       }
 
+      if (this.dom.progressPips) {
+        const entries = ConstellationSystem.entries || [];
+        const sig = entries.map((e) => (e.status === 'aligned' ? '2' : e.discovered ? '1' : '0')).join('');
+        if (sig !== this.lastProgressPipKey) {
+          this.lastProgressPipKey = sig;
+          this.dom.progressPips.innerHTML = '';
+          for (let i = 0; i < entries.length; i++) {
+            const e = entries[i];
+            const dot = document.createElement('span');
+            dot.className = 'hud-const-pip';
+            if (e.discovered) dot.classList.add('is-discovered');
+            if (e.status === 'aligned') dot.classList.add('is-aligned');
+            dot.title = e.discovered ? e.name : e.hiddenPattern ? 'Hidden Sign' : e.name;
+            this.dom.progressPips.appendChild(dot);
+          }
+        }
+      }
+
+      // 4. Portal Unlocking Status
+      if (this.dom.portalCard && this.dom.portalStatus) {
+        const pState = SkyPortal.state; // 'inactive' | 'opening' | 'open' | 'entering' | 'entered'
+        if (pState !== this.lastPortalState) {
+          this.lastPortalState = pState;
+          const labels = {
+            inactive: 'Locked',
+            opening: 'Opening…',
+            open: 'Unlocked',
+            entering: 'Entering…',
+            entered: 'Entered',
+          };
+          this.dom.portalStatus.textContent = labels[pState] || 'Locked';
+          this.dom.portalCard.classList.toggle('is-opening', pState === 'opening');
+          this.dom.portalCard.classList.toggle('is-unlocked', pState === 'open' || pState === 'entering');
+          this.dom.portalCard.classList.toggle('is-entered', pState === 'entered');
+        }
+      }
+
+      // 5. Bottom Controls (Pause, Hint, Sound) & Contextual Message
       if (this.dom.ctrlPauseLabel) {
         this.dom.ctrlPauseLabel.textContent =
           state.mode === GAME_STATES.PAUSED ? 'Resume' : 'Pause';
+      }
+
+      if (this.dom.ctrlSound) {
+        const isMuted = !state.settings || Number(state.settings.audioVolume) <= 0;
+        if (isMuted !== this.lastMutedState) {
+          this.lastMutedState = isMuted;
+          this.dom.ctrlSound.classList.toggle('is-muted', isMuted);
+          this.dom.ctrlSound.setAttribute('aria-pressed', String(!isMuted));
+          if (this.dom.ctrlSoundLabel) {
+            this.dom.ctrlSoundLabel.textContent = isMuted ? 'Muted' : 'Sound';
+          }
+          if (this.dom.ctrlSoundWaves) this.dom.ctrlSoundWaves.hidden = isMuted;
+          if (this.dom.ctrlSoundMute) this.dom.ctrlSoundMute.hidden = !isMuted;
+        }
       }
 
       if (this.dom.ctrlHint) {
@@ -5960,6 +6179,14 @@
           if (this.dom.ctrlHintLabel) {
             this.dom.ctrlHintLabel.textContent = `Hint (${left})`;
           }
+        }
+      }
+
+      if (this.dom.hintText) {
+        const nextHint = this.getContextualHint(state, currentLevel);
+        if (nextHint !== this.lastHintText) {
+          this.dom.hintText.textContent = nextHint;
+          this.lastHintText = nextHint;
         }
       }
     },
@@ -6153,7 +6380,11 @@
         audioEl.value = String(settings.audioVolume);
         audioEl.addEventListener('input', () => {
           settings.audioVolume = Number(audioEl.value);
+          if (settings.audioVolume > 0) {
+            game.lastAudioVolume = settings.audioVolume;
+          }
           this.saveSettings(settings);
+          HudController.sync(game.state);
         });
       }
     },
@@ -6227,11 +6458,15 @@
     dom: {},
     rafId: 0,
     lastTimestamp: 0,
+    lastAudioVolume: DEFAULT_SETTINGS.audioVolume,
 
     async init() {
       if (this.state.initialized) return;
 
       this.state.settings = MenuController.loadSettings();
+      if (this.state.settings.audioVolume > 0) {
+        this.lastAudioVolume = this.state.settings.audioVolume;
+      }
       LevelManager.loadProgress();
       this.cacheDom();
       this.setStatusText('Aligning Spheres…');
@@ -6323,6 +6558,8 @@
         ) {
           action.event.preventDefault();
           this.togglePause();
+        } else if (action.code === 'KeyM' && !MenuController.activeModalId) {
+          this.toggleSound();
         }
       }
 
@@ -6345,6 +6582,25 @@
       this.setMode(GAME_STATES.ACTIVE);
     },
 
+    toggleSound() {
+      const currentVol = Number(this.state.settings.audioVolume) || 0;
+      if (currentVol > 0) {
+        this.lastAudioVolume = currentVol;
+        this.state.settings.audioVolume = 0;
+        this.setStatusText('Observatory Sound Muted');
+      } else {
+        this.state.settings.audioVolume = this.lastAudioVolume > 0 ? this.lastAudioVolume : DEFAULT_SETTINGS.audioVolume;
+        this.setStatusText('Observatory Sound Enabled');
+        SoundEngine.playWheelStep();
+      }
+      const audioEl = document.getElementById('setting-audio');
+      if (audioEl) {
+        audioEl.value = String(this.state.settings.audioVolume);
+      }
+      MenuController.saveSettings(this.state.settings);
+      HudController.sync(this.state);
+    },
+
     togglePause() {
       if (this.state.mode === GAME_STATES.ACTIVE) {
         this.setMode(GAME_STATES.PAUSED);
@@ -6365,6 +6621,10 @@
       this.state.mode = nextMode;
       if (this.dom.shell) {
         this.dom.shell.dataset.state = nextMode;
+      }
+
+      if (nextMode === GAME_STATES.TITLE) {
+        HudController.clearNotification();
       }
 
       if (nextMode === GAME_STATES.GAME_OVER) {

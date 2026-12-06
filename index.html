@@ -39,16 +39,19 @@
           <span class="hud-pill-text">Menu</span>
         </button>
 
-        <div class="hud-metric" aria-label="Current level">
-          <span class="hud-label">Chart</span>
-          <strong class="hud-value" id="hud-level">I &middot; Dawn</strong>
+        <div class="hud-metric hud-metric--level" aria-label="Current level">
+          <div class="hud-progress-head">
+            <span class="hud-label">Level</span>
+            <strong class="hud-value" id="hud-level">I &middot; Awakening</strong>
+          </div>
+          <div class="hud-level-pips" id="hud-level-pips" aria-label="Level progression"></div>
         </div>
       </div>
 
       <div class="hud-cluster hud-cluster--center">
-        <div class="hud-metric hud-metric--timer" aria-label="Elapsed time">
-          <span class="hud-label">Timer</span>
-          <strong class="hud-value hud-timer-value" id="hud-timer">00:00</strong>
+        <div class="hud-metric hud-metric--timer" id="hud-timer-card" aria-label="Ink countdown timer">
+          <span class="hud-label">Ink Timer</span>
+          <strong class="hud-value hud-timer-value" id="hud-timer">02:00</strong>
         </div>
 
         <div class="hud-metric hud-metric--ink" id="hud-ink-card" aria-label="Ink remaining">
@@ -70,13 +73,22 @@
       </div>
 
       <div class="hud-cluster hud-cluster--right">
-        <div class="hud-metric hud-metric--progress" aria-label="Level progress">
+        <div class="hud-metric hud-metric--progress" aria-label="Constellation discovery progress">
           <div class="hud-progress-head">
-            <span class="hud-label">Progress</span>
-            <strong class="hud-value" id="hud-progress-text">0 / 4</strong>
+            <span class="hud-label">Stars</span>
+            <strong class="hud-value" id="hud-progress-text">0 / 1</strong>
           </div>
+          <div class="hud-progress-pips" id="hud-progress-pips" aria-hidden="true"></div>
           <div class="hud-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="hud-progress-bar-wrap">
             <div class="hud-progress-fill" id="hud-progress-fill"></div>
+          </div>
+        </div>
+
+        <div class="hud-metric hud-metric--portal" id="hud-portal-card" aria-label="Sky portal status">
+          <span class="hud-label">Portal</span>
+          <div class="hud-portal-row">
+            <span class="hud-portal-dot" id="hud-portal-dot" aria-hidden="true"></span>
+            <strong class="hud-value hud-portal-value" id="hud-portal-status">Locked</strong>
           </div>
         </div>
 
@@ -86,6 +98,11 @@
         </div>
       </div>
     </header>
+
+    <div class="hud-toast" id="hud-toast" role="status" aria-live="polite" hidden>
+      <span class="hud-toast-kicker" id="hud-toast-kicker">Notice</span>
+      <strong class="hud-toast-msg" id="hud-toast-msg">Status update</strong>
+    </div>
 
     <!-- =====================================================================
          MAIN MENU OVERLAY (Phase 1)
@@ -212,11 +229,20 @@
           <span id="ctrl-pause-label">Pause</span>
         </button>
 
-        <button type="button" id="ctrl-reset" class="ctrl-btn">
+        <button type="button" id="ctrl-reset" class="ctrl-btn" title="Restart current level (R)">
           <svg class="ctrl-icon" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M4 12a8 8 0 1 0 2.3-5.6L4 8.7M4 4v4.7h4.7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
-          <span>Reset</span>
+          <span>Restart</span>
+        </button>
+
+        <button type="button" id="ctrl-sound" class="ctrl-btn ctrl-btn--sound" title="Toggle observatory sound (M)" aria-pressed="true">
+          <svg class="ctrl-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M11 5L6 9H3v6h3l5 4V5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" />
+            <path id="ctrl-sound-waves" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+            <path id="ctrl-sound-mute" d="M16 9l5 6M21 9l-5 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" hidden />
+          </svg>
+          <span id="ctrl-sound-label">Sound</span>
         </button>
 
         <button type="button" id="ctrl-menu" class="ctrl-btn ctrl-btn--subtle">
