@@ -39,7 +39,7 @@
 
   const CONFIG = Object.freeze({
     title: 'Parchment Planisphere',
-    phaseLabel: 'Phase 4 — Star Wheel',
+    phaseLabel: 'Phase 5 — Wheel Rotation',
     maxDeltaSeconds: 0.05,
     maxDpr: 2,
     ambientStarCount: 96,
@@ -801,10 +801,11 @@
   };
 
   /* =========================================================================
-     6. Input Manager (Separated Input Capture Layer)
+     6. Input Manager (Separated Input Capture Layer with Pointer Lock Guard)
      ========================================================================= */
   const InputManager = {
     pointer: { x: 0, y: 0, nx: 0, ny: 0, active: false, down: false },
+    activePointerId: null,
 
     attach(canvas, onAction) {
       const updatePointer = (event) => {
@@ -816,25 +817,42 @@
         this.pointer.active = true;
       };
 
+      const releasePointer = (event) => {
+        if (!this.pointer.down) return;
+        if (event && this.activePointerId !== null && event.pointerId !== this.activePointerId) {
+          return;
+        }
+        if (event) updatePointer(event);
+        this.pointer.down = false;
+        this.activePointerId = null;
+        onAction({ type: 'pointerup', pointer: { ...this.pointer } });
+      };
+
       window.addEventListener('pointermove', (event) => {
+        if (this.pointer.down && this.activePointerId !== null && event.pointerId !== this.activePointerId) {
+          return;
+        }
         updatePointer(event);
         onAction({ type: 'pointermove', pointer: { ...this.pointer } });
       });
 
       canvas.addEventListener('pointerdown', (event) => {
+        if (event.button !== undefined && event.button !== 0) return;
+        if (this.pointer.down) return; // Prevent overlapping multi-pointer grabs
+        this.activePointerId = event.pointerId;
         updatePointer(event);
         this.pointer.down = true;
         onAction({ type: 'pointerdown', pointer: { ...this.pointer } });
       });
 
-      window.addEventListener('pointerup', () => {
-        if (!this.pointer.down) return;
-        this.pointer.down = false;
-        onAction({ type: 'pointerup', pointer: { ...this.pointer } });
-      });
+      window.addEventListener('pointerup', releasePointer);
+      window.addEventListener('pointercancel', releasePointer);
+      window.addEventListener('blur', () => releasePointer(null));
 
       canvas.addEventListener('pointerleave', () => {
-        this.pointer.active = false;
+        if (!this.pointer.down) {
+          this.pointer.active = false;
+        }
       });
 
       window.addEventListener('keydown', (event) => {
@@ -1687,13 +1705,17 @@
       outerGrad.addColorStop(1, '#070d1f');
 
       const outerHighlight =
-        wheel.selectedLayerId === 'outer' ? 0.85 : wheel.hoveredLayerId === 'outer' ? 0.48 : 0;
+        wheel.selectedLayerId === 'outer'
+          ? Math.max(0.85, layerOuter.snapFlash)
+          : wheel.hoveredLayerId === 'outer'
+            ? 0.48
+            : layerOuter.snapFlash * 0.65;
       this.drawRingAnnulus(ctx, cx, cy, outerR1, outerR2, {
         fill: outerGrad,
         stroke: PALETTE.gold,
         lineWidth: 1.5,
         highlightAlpha: outerHighlight,
-        highlightWidth: 2.8,
+        highlightWidth: 2.8 + layerOuter.snapFlash * 1.4,
       });
 
       this.drawSectorDividers(ctx, cx, cy, outerR1, outerR2, 12, layerOuter.angle, {
@@ -1717,14 +1739,18 @@
       const midR2 = radius * layerMiddle.outerRatio;
       const parchmentPattern = ParchmentTexture.getPattern(ctx);
       const midHighlight =
-        wheel.selectedLayerId === 'middle' ? 0.9 : wheel.hoveredLayerId === 'middle' ? 0.55 : 0;
+        wheel.selectedLayerId === 'middle'
+          ? Math.max(0.9, layerMiddle.snapFlash)
+          : wheel.hoveredLayerId === 'middle'
+            ? 0.55
+            : layerMiddle.snapFlash * 0.65;
 
       this.drawRingAnnulus(ctx, cx, cy, midR1, midR2, {
         fill: parchmentPattern || PALETTE.parchmentLight,
         stroke: PALETTE.goldAntique,
         lineWidth: 1.6,
         highlightAlpha: midHighlight,
-        highlightWidth: 3,
+        highlightWidth: 3 + layerMiddle.snapFlash * 1.4,
       });
 
       // Subtle ivory sheen ring inside parchment band
@@ -1759,13 +1785,17 @@
       innerGrad.addColorStop(1, PALETTE.navyDeep);
 
       const innerHighlight =
-        wheel.selectedLayerId === 'inner' ? 0.9 : wheel.hoveredLayerId === 'inner' ? 0.52 : 0;
+        wheel.selectedLayerId === 'inner'
+          ? Math.max(0.9, layerInner.snapFlash)
+          : wheel.hoveredLayerId === 'inner'
+            ? 0.52
+            : layerInner.snapFlash * 0.65;
       this.drawRingAnnulus(ctx, cx, cy, inR1, inR2, {
         fill: innerGrad,
         stroke: PALETTE.gold,
         lineWidth: 1.5,
         highlightAlpha: innerHighlight,
-        highlightWidth: 2.8,
+        highlightWidth: 2.8 + layerInner.snapFlash * 1.4,
       });
 
       this.drawSectorDividers(ctx, cx, cy, inR1, inR2, 6, layerInner.angle, {
@@ -1803,7 +1833,26 @@
         hovered: wheel.hoveredLayerId === 'hub',
       });
 
-      // 6. Stationary Top Index Pointer on Outer Calibration Rim (12 o'clock)
+      // 6. Subtle active-rotation motion arc feedback on dragged/snapping ring
+      const activeLayer = wheel.layers[wheel.draggingLayerId || wheel.selectedLayerId];
+      if (
+        activeLayer &&
+        activeLayer.id !== 'hub' &&
+        (wheel.draggingLayerId || activeLayer.isSnapping || activeLayer.snapFlash > 0.05)
+      ) {
+        const midArcR = radius * ((activeLayer.innerRatio + activeLayer.outerRatio) * 0.5);
+        const arcAlpha = wheel.draggingLayerId ? 0.42 : Math.max(0.25, activeLayer.snapFlash * 0.55);
+        const arcCenter = activeLayer.angle - Math.PI * 0.5;
+        ctx.save();
+        ctx.strokeStyle = `rgba(242, 212, 121, ${arcAlpha.toFixed(3)})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(cx, cy, midArcR, arcCenter - 0.35, arcCenter + 0.35);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 7. Stationary Top Index Pointer on Outer Calibration Rim (12 o'clock)
       const tipY = cy - outerRimInner + 2;
       const topY = cy - radius - 2;
       ctx.save();
@@ -1819,7 +1868,7 @@
       ctx.stroke();
       ctx.restore();
 
-      // 7. Radial harmonic pulse when hub is activated or inspected
+      // 8. Radial harmonic pulse when hub is activated or inspected
       if (pulseWave > 0) {
         const progress = 1 - pulseWave;
         const rippleR = MathUtils.lerp(hubR * 0.8, radius * 0.96, progress);
@@ -1841,55 +1890,85 @@
         label: 'Outer Celestial Ring',
         innerRatio: 0.68,
         outerRatio: 0.93,
+        steps: 12,
+        snapStep: MathUtils.TAU / 12,
         angle: 0,
+        targetAngle: 0,
         velocity: 0,
+        isSnapping: false,
+        snapFlash: 0,
       },
       middle: {
         id: 'middle',
-        label: 'Constellation Parchment Ring',
+        label: 'Constellation Ring',
         innerRatio: 0.4,
         outerRatio: 0.68,
-        angle: 0.35,
+        steps: 12,
+        snapStep: MathUtils.TAU / 12,
+        angle: MathUtils.TAU / 12,
+        targetAngle: MathUtils.TAU / 12,
         velocity: 0,
+        isSnapping: false,
+        snapFlash: 0,
       },
       inner: {
         id: 'inner',
         label: 'Inner Planisphere Rete',
         innerRatio: 0.2,
         outerRatio: 0.4,
-        angle: -0.25,
+        steps: 6,
+        snapStep: MathUtils.TAU / 6,
+        angle: -MathUtils.TAU / 6,
+        targetAngle: -MathUtils.TAU / 6,
         velocity: 0,
+        isSnapping: false,
+        snapFlash: 0,
       },
       hub: {
         id: 'hub',
         label: 'Central Compass Hub',
         innerRatio: 0,
         outerRatio: 0.2,
+        steps: 8,
+        snapStep: MathUtils.TAU / 8,
         angle: 0,
+        targetAngle: 0,
         velocity: 0,
+        isSnapping: false,
+        snapFlash: 0,
       },
     },
     order: ['hub', 'inner', 'middle', 'outer'],
     hoveredLayerId: null,
     selectedLayerId: 'middle',
     draggingLayerId: null,
+    wasSelectedBeforePress: false,
     lastPointerAngle: 0,
-    dragTotalAngle: 0,
-    hubTargetAngle: 0,
+    dragStartX: 0,
+    dragStartY: 0,
+    dragMovedPx: 0,
 
     reset() {
-      this.layers.outer.angle = 0;
-      this.layers.outer.velocity = 0;
-      this.layers.middle.angle = 0.35;
-      this.layers.middle.velocity = 0;
-      this.layers.inner.angle = -0.25;
-      this.layers.inner.velocity = 0;
-      this.layers.hub.angle = 0;
-      this.layers.hub.velocity = 0;
-      this.hubTargetAngle = 0;
+      const defaults = {
+        outer: 0,
+        middle: MathUtils.TAU / 12,
+        inner: -MathUtils.TAU / 6,
+        hub: 0,
+      };
+      for (let i = 0; i < this.order.length; i++) {
+        const id = this.order[i];
+        const layer = this.layers[id];
+        layer.angle = defaults[id];
+        layer.targetAngle = defaults[id];
+        layer.velocity = 0;
+        layer.isSnapping = false;
+        layer.snapFlash = 0;
+      }
       this.hoveredLayerId = null;
       this.selectedLayerId = 'middle';
       this.draggingLayerId = null;
+      this.wasSelectedBeforePress = false;
+      this.dragMovedPx = 0;
     },
 
     hitTest(px, py, cx, cy, radius) {
@@ -1907,6 +1986,25 @@
       return null;
     },
 
+    getPositionInfo(layerId = this.selectedLayerId) {
+      const layer = this.layers[layerId];
+      if (!layer) return null;
+
+      const norm = MathUtils.normalizeAngle(layer.angle);
+      const degrees = Math.round((norm * 180) / Math.PI) % 360;
+      const rawStep = Math.round(layer.angle / layer.snapStep);
+      const stepIndex = ((rawStep % layer.steps) + layer.steps) % layer.steps;
+
+      return {
+        id: layer.id,
+        label: layer.label,
+        angleRad: norm,
+        degrees,
+        stepIndex,
+        totalSteps: layer.steps,
+      };
+    },
+
     selectNextLayer() {
       const idx = this.order.indexOf(this.selectedLayerId);
       const next = this.order[(idx + 1) % this.order.length];
@@ -1922,16 +2020,42 @@
       return null;
     },
 
+    snapLayer(layerId) {
+      const layer = this.layers[layerId];
+      if (!layer) return;
+      layer.targetAngle = Math.round(layer.angle / layer.snapStep) * layer.snapStep;
+      layer.velocity = 0;
+      layer.isSnapping = true;
+    },
+
+    stepRotate(layerId, direction) {
+      const layer = this.layers[layerId];
+      if (!layer) return null;
+      const dir = direction >= 0 ? 1 : -1;
+      const baseIndex = Math.round(layer.targetAngle / layer.snapStep);
+      layer.targetAngle = (baseIndex + dir) * layer.snapStep;
+      layer.velocity = 0;
+      layer.isSnapping = true;
+      return layer;
+    },
+
     beginDrag(px, py, cx, cy, radius) {
       const hitId = this.hitTest(px, py, cx, cy, radius);
       if (!hitId) return null;
 
+      this.wasSelectedBeforePress = this.selectedLayerId === hitId;
       this.selectedLayerId = hitId;
       this.draggingLayerId = hitId;
+      this.dragStartX = px;
+      this.dragStartY = py;
+      this.dragMovedPx = 0;
       this.lastPointerAngle = Math.atan2(py - cy, px - cx);
-      this.dragTotalAngle = 0;
-      this.layers[hitId].velocity = 0;
-      return this.layers[hitId];
+
+      const layer = this.layers[hitId];
+      layer.velocity = 0;
+      layer.isSnapping = false;
+      layer.targetAngle = layer.angle;
+      return layer;
     },
 
     updateDrag(px, py, cx, cy, dt) {
@@ -1939,71 +2063,102 @@
       const layer = this.layers[this.draggingLayerId];
       if (!layer) return;
 
+      this.dragMovedPx = Math.max(
+        this.dragMovedPx,
+        MathUtils.distance(px, py, this.dragStartX, this.dragStartY)
+      );
+
+      // Pole deadzone guard prevents atan2 jump near exact center
+      if (MathUtils.distance(px, py, cx, cy) < 8) return;
+
       const currentAngle = Math.atan2(py - cy, px - cx);
       const delta = MathUtils.wrapAngleDelta(currentAngle - this.lastPointerAngle);
       this.lastPointerAngle = currentAngle;
-      this.dragTotalAngle += Math.abs(delta);
 
-      if (this.draggingLayerId === 'hub') {
-        layer.angle = MathUtils.normalizeAngle(layer.angle + delta);
-        this.hubTargetAngle = layer.angle;
-      } else {
-        layer.angle = MathUtils.normalizeAngle(layer.angle + delta);
-        if (dt > 0) {
-          layer.velocity = MathUtils.clamp(delta / dt, -10, 10);
-        }
+      layer.angle += delta;
+      layer.targetAngle = layer.angle;
+
+      if (this.draggingLayerId !== 'hub' && dt > 0) {
+        const instantVel = MathUtils.clamp(delta / dt, -10, 10);
+        layer.velocity = MathUtils.lerp(layer.velocity, instantVel, 0.55);
       }
     },
 
-    endDrag() {
-      if (!this.draggingLayerId) return { clickedHub: false };
-      const wasHubClick = this.draggingLayerId === 'hub' && this.dragTotalAngle < 0.08;
-      if (wasHubClick) {
-        this.hubTargetAngle = this.layers.hub.angle + Math.PI / 4;
-      }
+    endDrag(px, cx) {
+      if (!this.draggingLayerId) return { clickedHub: false, steppedLayer: null };
+      const id = this.draggingLayerId;
+      const layer = this.layers[id];
+      const wasClick = this.dragMovedPx < 6;
+
       this.draggingLayerId = null;
-      return { clickedHub: wasHubClick };
-    },
 
-    nudgeSelected(deltaAngle) {
-      const layer = this.layers[this.selectedLayerId];
-      if (!layer) return;
-      layer.angle = MathUtils.normalizeAngle(layer.angle + deltaAngle);
-      if (layer.id === 'hub') {
-        this.hubTargetAngle = layer.angle;
+      if (wasClick) {
+        if (id === 'hub') {
+          this.stepRotate('hub', 1);
+          return { clickedHub: true, steppedLayer: layer };
+        }
+        if (this.wasSelectedBeforePress) {
+          const dir = px >= cx ? 1 : -1;
+          this.stepRotate(id, dir);
+          return { clickedHub: false, steppedLayer: layer };
+        }
+        this.snapLayer(id);
+        return { clickedHub: false, steppedLayer: null };
       }
+
+      if (id === 'hub' || Math.abs(layer.velocity) <= 0.45) {
+        this.snapLayer(id);
+      } else {
+        layer.isSnapping = false;
+      }
+
+      return { clickedHub: false, steppedLayer: null };
     },
 
     update(dt, isActive) {
       if (!isActive) return;
 
-      // Apply smooth rotational inertia damping to rings
-      const damping = Math.exp(-5.5 * dt);
+      const coastDamping = Math.exp(-7 * dt);
+      const snapLerp = 1 - Math.exp(-16 * dt);
+
       for (let i = 0; i < this.order.length; i++) {
         const id = this.order[i];
         const layer = this.layers[id];
-        if (id === 'hub') {
-          if (this.draggingLayerId !== 'hub') {
-            layer.angle = MathUtils.lerp(layer.angle, this.hubTargetAngle, Math.min(1, dt * 8));
+
+        if (layer.snapFlash > 0) {
+          layer.snapFlash = Math.max(0, layer.snapFlash - dt * 2.6);
+        }
+
+        if (this.draggingLayerId === id) continue;
+
+        if (!layer.isSnapping && Math.abs(layer.velocity) > 0.45) {
+          layer.angle += layer.velocity * dt;
+          layer.targetAngle = layer.angle;
+          layer.velocity *= coastDamping;
+          if (Math.abs(layer.velocity) <= 0.45) {
+            this.snapLayer(id);
           }
           continue;
         }
-        if (this.draggingLayerId !== id && Math.abs(layer.velocity) > 0.002) {
-          layer.angle = MathUtils.normalizeAngle(layer.angle + layer.velocity * dt);
-          layer.velocity *= damping;
-        } else if (this.draggingLayerId !== id) {
-          layer.velocity = 0;
+
+        const diff = layer.targetAngle - layer.angle;
+        if (Math.abs(diff) > 0.0008) {
+          layer.angle = MathUtils.lerp(layer.angle, layer.targetAngle, snapLerp);
+        } else if (layer.isSnapping) {
+          layer.angle = layer.targetAngle;
+          layer.isSnapping = false;
+          layer.snapFlash = 1;
         }
       }
     },
   };
 
   /* =========================================================================
-     10. Phase 2–4: Centered 2D Parchment Game Board & Interactive Star Wheel
+     10. Phase 2–5: Centered 2D Parchment Game Board & Wheel Rotation Gameplay
          (Input, Update, and Rendering cleanly separated)
      ========================================================================= */
   const GameBoardScene = PhaseRegistry.register({
-    id: 'phase-4-star-wheel-board',
+    id: 'phase-5-wheel-rotation',
     hoveringPuzzleArea: false,
     pulseWave: 0,
     inspectFlash: 0,
@@ -2021,11 +2176,51 @@
         state.session.elapsedSeconds = 0;
         state.session.completedSteps = 0;
       }
+      this.updateStatusReadout(state);
     },
 
     triggerInspectPulse() {
       this.pulseWave = 1;
       this.inspectFlash = 1;
+    },
+
+    lastStatusLabel: '',
+    lastBadgeLabel: '',
+
+    updateStatusReadout(state) {
+      if (!state || (state.mode !== GAME_STATES.ACTIVE && state.mode !== GAME_STATES.PAUSED)) {
+        this.lastStatusLabel = '';
+        this.lastBadgeLabel = '';
+        return;
+      }
+      if (state.mode === GAME_STATES.PAUSED) {
+        if (this.lastStatusLabel !== 'Paused') {
+          GameApp.setStatusText('Paused');
+          this.lastStatusLabel = 'Paused';
+        }
+        return;
+      }
+      const pos = StarWheel.getPositionInfo();
+      if (pos) {
+        const degStr = String(pos.degrees).padStart(3, '0');
+        const nextStatus = `${pos.label} · ${degStr}°`;
+        if (nextStatus !== this.lastStatusLabel) {
+          GameApp.setStatusText(nextStatus);
+          this.lastStatusLabel = nextStatus;
+        }
+        const shortNames = {
+          outer: 'Outer',
+          middle: 'Middle',
+          inner: 'Inner',
+          hub: 'Hub',
+        };
+        const nextBadge = `${shortNames[pos.id] || pos.id} · ${degStr}°`;
+        if (nextBadge !== this.lastBadgeLabel) {
+          const badge = document.getElementById('wheel-angle-badge');
+          if (badge) badge.textContent = nextBadge;
+          this.lastBadgeLabel = nextBadge;
+        }
+      }
     },
 
     syncWheelCursor(viewport, state) {
@@ -2054,6 +2249,8 @@
         return;
       }
 
+      if (MenuController.activeModalId) return;
+
       const { cx, cy, puzzleRadius } = viewport.board;
 
       if (action.type === 'pointermove') {
@@ -2066,7 +2263,10 @@
           this.lastDragTime = now;
 
           if (StarWheel.draggingLayerId) {
+            // Lock hover to dragged layer to prevent overlapping ring flicker
+            StarWheel.hoveredLayerId = StarWheel.draggingLayerId;
             StarWheel.updateDrag(action.pointer.x, action.pointer.y, cx, cy, dragDt);
+            this.updateStatusReadout(state);
           } else {
             StarWheel.hoveredLayerId = StarWheel.hitTest(
               action.pointer.x,
@@ -2081,6 +2281,7 @@
       }
 
       if (action.type === 'pointerdown' && state.mode === GAME_STATES.ACTIVE) {
+        if (StarWheel.draggingLayerId) return; // Guard overlapping grab
         this.lastDragTime = performance.now();
         const selected = StarWheel.beginDrag(
           action.pointer.x,
@@ -2090,18 +2291,30 @@
           puzzleRadius
         );
         if (selected) {
-          GameApp.setStatusText(selected.label);
+          StarWheel.hoveredLayerId = selected.id;
           this.inspectFlash = 0.65;
+          this.updateStatusReadout(state);
           this.syncWheelCursor(viewport, state);
         }
       }
 
       if (action.type === 'pointerup') {
-        const { clickedHub } = StarWheel.endDrag();
+        const { clickedHub, steppedLayer } = StarWheel.endDrag(action.pointer.x, cx);
         if (clickedHub) {
           this.triggerInspectPulse();
-          const next = StarWheel.selectNextLayer();
-          GameApp.setStatusText(`Hub Turned · ${next.label}`);
+          StarWheel.selectNextLayer();
+        } else if (steppedLayer) {
+          this.inspectFlash = 0.55;
+        }
+        if (state.mode === GAME_STATES.ACTIVE) {
+          StarWheel.hoveredLayerId = StarWheel.hitTest(
+            action.pointer.x,
+            action.pointer.y,
+            cx,
+            cy,
+            puzzleRadius
+          );
+          this.updateStatusReadout(state);
         }
         this.syncWheelCursor(viewport, state);
       }
@@ -2109,27 +2322,28 @@
       if (action.type === 'keydown') {
         if (action.code === 'KeyR') {
           this.resetBoardState(state);
-          GameApp.setStatusText('Chart Active');
           HudController.sync(state);
         } else if (state.mode === GAME_STATES.ACTIVE) {
           if (action.code === 'ArrowLeft') {
             action.event.preventDefault();
-            StarWheel.nudgeSelected(-0.12);
+            StarWheel.stepRotate(StarWheel.selectedLayerId, -1);
+            this.updateStatusReadout(state);
           } else if (action.code === 'ArrowRight') {
             action.event.preventDefault();
-            StarWheel.nudgeSelected(0.12);
+            StarWheel.stepRotate(StarWheel.selectedLayerId, 1);
+            this.updateStatusReadout(state);
           } else if (action.code === 'Digit1') {
-            const l = StarWheel.selectById('outer');
-            if (l) GameApp.setStatusText(l.label);
+            StarWheel.selectById('outer');
+            this.updateStatusReadout(state);
           } else if (action.code === 'Digit2') {
-            const l = StarWheel.selectById('middle');
-            if (l) GameApp.setStatusText(l.label);
+            StarWheel.selectById('middle');
+            this.updateStatusReadout(state);
           } else if (action.code === 'Digit3') {
-            const l = StarWheel.selectById('inner');
-            if (l) GameApp.setStatusText(l.label);
+            StarWheel.selectById('inner');
+            this.updateStatusReadout(state);
           } else if (action.code === 'Digit4') {
-            const l = StarWheel.selectById('hub');
-            if (l) GameApp.setStatusText(l.label);
+            StarWheel.selectById('hub');
+            this.updateStatusReadout(state);
           }
         }
       }
@@ -2142,6 +2356,7 @@
       if (state.mode === GAME_STATES.ACTIVE) {
         state.session.elapsedSeconds += dt;
         StarWheel.update(dt, true);
+        this.updateStatusReadout(state);
       }
 
       if (this.pulseWave > 0) {
@@ -2339,13 +2554,30 @@
         progressText: document.getElementById('hud-progress-text'),
         progressFill: document.getElementById('hud-progress-fill'),
         progressWrap: document.getElementById('hud-progress-bar-wrap'),
+        ctrlRotateCcw: document.getElementById('ctrl-rotate-ccw'),
+        ctrlRotateCw: document.getElementById('ctrl-rotate-cw'),
         ctrlPause: document.getElementById('ctrl-pause'),
         ctrlPauseLabel: document.getElementById('ctrl-pause-label'),
         ctrlReset: document.getElementById('ctrl-reset'),
-        ctrlHint: document.getElementById('ctrl-hint'),
         ctrlMenu: document.getElementById('ctrl-menu'),
       };
 
+      if (this.dom.ctrlRotateCcw) {
+        this.dom.ctrlRotateCcw.addEventListener('click', () => {
+          if (game.state.mode === GAME_STATES.ACTIVE) {
+            StarWheel.stepRotate(StarWheel.selectedLayerId, -1);
+            GameBoardScene.updateStatusReadout(game.state);
+          }
+        });
+      }
+      if (this.dom.ctrlRotateCw) {
+        this.dom.ctrlRotateCw.addEventListener('click', () => {
+          if (game.state.mode === GAME_STATES.ACTIVE) {
+            StarWheel.stepRotate(StarWheel.selectedLayerId, 1);
+            GameBoardScene.updateStatusReadout(game.state);
+          }
+        });
+      }
       if (this.dom.ctrlPause) {
         this.dom.ctrlPause.addEventListener('click', () => game.togglePause());
       }
@@ -2353,13 +2585,6 @@
         this.dom.ctrlReset.addEventListener('click', () => {
           GameBoardScene.resetBoardState(game.state);
           this.sync(game.state);
-        });
-      }
-      if (this.dom.ctrlHint) {
-        this.dom.ctrlHint.addEventListener('click', () => {
-          if (game.state.mode === GAME_STATES.ACTIVE) {
-            GameBoardScene.triggerInspectPulse();
-          }
         });
       }
       if (this.dom.ctrlMenu) {
@@ -2686,6 +2911,7 @@
         [GAME_STATES.PAUSED]: 'Paused',
       };
       this.setStatusText(statusLabels[nextMode] || nextMode);
+      GameBoardScene.updateStatusReadout(this.state);
       HudController.sync(this.state);
 
       requestAnimationFrame(() => Viewport.resize());
