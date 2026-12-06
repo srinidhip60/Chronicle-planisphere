@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0b132b" />
+  <title>Parchment Planisphere</title>
+  <link rel="icon" type="image/svg+xml" href="assets/planisphere-emblem.svg" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-shell" class="game-shell" data-state="boot">
+    <canvas
+      id="game-canvas"
+      class="game-canvas"
+      aria-label="Parchment Planisphere interactive game canvas"
+    ></canvas>
+
+    <!-- Minimal HUD & Initialization Shell (ready for phase expansion) -->
+    <header class="hud-top" aria-label="Game header">
+      <div class="brand-badge">
+        <img
+          src="assets/planisphere-emblem.svg"
+          alt=""
+          class="brand-emblem"
+          width="24"
+          height="24"
+        />
+        <span class="brand-title">Parchment Planisphere</span>
+      </div>
+      <div class="status-pill" id="status-pill" role="status" aria-live="polite">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span id="status-text">Initializing…</span>
+      </div>
+    </header>
+
+    <main class="hud-overlay" id="title-overlay">
+      <section class="parchment-card" aria-labelledby="overlay-heading">
+        <p class="eyebrow">Celestial Action-Puzzle</p>
+        <h1 id="overlay-heading" class="card-title">Parchment Planisphere</h1>
+        <p class="card-subtitle">
+          Align the brass horizon rings and chart the ancient stars.
+        </p>
+        <div class="card-actions">
+          <button type="button" id="btn-start" class="btn-primary">
+            Enter Observatory
+          </button>
+        </div>
+        <p class="card-meta" id="phase-meta">Foundation Build &middot; Canvas Ready</p>
+      </section>
+    </main>
+
+    <footer class="hud-bottom" aria-label="Controls hint">
+      <span id="hint-text">Click or press Space to toggle focus &middot; Resize window freely</span>
+    </footer>
+  </div>
+
+  <script src="game.js" defer></script>
+</body>
+</html>
