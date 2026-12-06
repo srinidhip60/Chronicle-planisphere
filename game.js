@@ -42,7 +42,7 @@
 
   const CONFIG = Object.freeze({
     title: 'Parchment Planisphere',
-    phaseLabel: 'Phase 11 — Level 1: Celestial Awakening',
+    phaseLabel: 'Phase 12 — Level 2: Astral Alignment',
     maxDeltaSeconds: 0.05,
     maxDpr: 2,
     ambientStarCount: 96,
@@ -128,7 +128,10 @@
      3. Reusable Canvas Primitives & Procedural Parchment Texture
      ========================================================================= */
   const DrawUtils = {
-    drawRadialBackdrop(ctx, width, height, cx, cy, outerRadius) {
+    drawRadialBackdrop(ctx, width, height, cx, cy, outerRadius, stops = null) {
+      const paletteStops = Array.isArray(stops) && stops.length >= 3
+        ? stops
+        : [PALETTE.navySurface, PALETTE.navyMid, PALETTE.navyDeep];
       const gradient = ctx.createRadialGradient(
         cx,
         cy,
@@ -137,9 +140,9 @@
         cy,
         Math.max(width, height) * 0.8
       );
-      gradient.addColorStop(0, PALETTE.navySurface);
-      gradient.addColorStop(0.52, PALETTE.navyMid);
-      gradient.addColorStop(1, PALETTE.navyDeep);
+      gradient.addColorStop(0, paletteStops[0]);
+      gradient.addColorStop(0.52, paletteStops[1]);
+      gradient.addColorStop(1, paletteStops[2]);
 
       ctx.fillStyle = gradient;
       ctx.fillRect(0, 0, width, height);
@@ -592,22 +595,29 @@
       ctx.fillStyle = 'rgba(54, 38, 22, 0.68)';
       ctx.textBaseline = 'middle';
 
+      const theme =
+        typeof LevelManager !== 'undefined' ? LevelManager.getCurrentLevel()?.theme : null;
+      const headerLeft = (theme && theme.headerLeft) || 'FOLIO I · SPHAERA CAELESTIS';
+      const headerRight = (theme && theme.headerRight) || 'DECLINATIO XXIII° XXVII′';
+      const footerText =
+        (theme && theme.footerText) || 'TABULA ASTRONOMICA  ◆  CALIBRATIO HORIZONTIS';
+
       const topTextY = y + inset + 14;
       if (width >= 420) {
         ctx.textAlign = 'left';
-        ctx.fillText('FOLIO I · SPHAERA CAELESTIS', x + inset + 28, topTextY);
+        ctx.fillText(headerLeft, x + inset + 28, topTextY);
         ctx.textAlign = 'right';
-        ctx.fillText('DECLINATIO XXIII° XXVII′', x + width - inset - 28, topTextY);
+        ctx.fillText(headerRight, x + width - inset - 28, topTextY);
       } else {
         ctx.textAlign = 'center';
-        ctx.fillText('FOLIO I · SPHAERA CAELESTIS', cx, topTextY);
+        ctx.fillText(headerLeft, cx, topTextY);
       }
 
       const bottomTextY = y + height - inset - 12;
       ctx.textAlign = 'center';
       ctx.font = `600 ${Math.max(8, fontSize - 1)}px "Palatino Linotype", "Book Antiqua", Georgia, serif`;
       ctx.fillStyle = 'rgba(92, 66, 36, 0.64)';
-      ctx.fillText('TABULA ASTRONOMICA  ◆  CALIBRATIO HORIZONTIS', cx, bottomTextY);
+      ctx.fillText(footerText, cx, bottomTextY);
       ctx.restore();
     },
 
@@ -1107,8 +1117,79 @@
     renderBackdropAndStars(ctx, viewport, state, focusX, focusY, focusRadius) {
       const { width, height } = viewport;
       const settings = state.settings || DEFAULT_SETTINGS;
+      const activeTheme =
+        state && state.mode !== GAME_STATES.TITLE && typeof LevelManager !== 'undefined'
+          ? LevelManager.getCurrentLevel()?.theme
+          : null;
 
-      DrawUtils.drawRadialBackdrop(ctx, width, height, focusX, focusY, focusRadius);
+      DrawUtils.drawRadialBackdrop(
+        ctx,
+        width,
+        height,
+        focusX,
+        focusY,
+        focusRadius,
+        activeTheme ? activeTheme.skyStops : null
+      );
+
+      // Unique level sky atmosphere & orbital arcs (e.g., Astral Twilight nebulae)
+      if (activeTheme && activeTheme.accentGlow) {
+        ctx.save();
+        const span = Math.max(width, height);
+        const g1 = ctx.createRadialGradient(
+          width * 0.18,
+          height * 0.24,
+          10,
+          width * 0.18,
+          height * 0.24,
+          span * 0.45
+        );
+        g1.addColorStop(0, activeTheme.accentGlow);
+        g1.addColorStop(1, 'rgba(15, 23, 42, 0)');
+        ctx.fillStyle = g1;
+        ctx.fillRect(0, 0, width, height);
+
+        if (activeTheme.secondaryGlow) {
+          const g2 = ctx.createRadialGradient(
+            width * 0.84,
+            height * 0.78,
+            10,
+            width * 0.84,
+            height * 0.78,
+            span * 0.42
+          );
+          g2.addColorStop(0, activeTheme.secondaryGlow);
+          g2.addColorStop(1, 'rgba(15, 23, 42, 0)');
+          ctx.fillStyle = g2;
+          ctx.fillRect(0, 0, width, height);
+        }
+
+        if (activeTheme.orbitRings) {
+          ctx.translate(focusX, focusY);
+          const tilts = [-0.42, 0.34];
+          for (let i = 0; i < tilts.length; i++) {
+            ctx.save();
+            ctx.rotate(tilts[i] + Math.sin(this.elapsed * 0.08 + i) * 0.03);
+            ctx.strokeStyle = i === 0 ? 'rgba(147, 197, 253, 0.16)' : 'rgba(242, 212, 121, 0.14)';
+            ctx.lineWidth = 1.15;
+            ctx.setLineDash([7, 9]);
+            ctx.beginPath();
+            ctx.ellipse(0, 0, span * (0.44 + i * 0.11), span * (0.19 + i * 0.05), 0, 0, MathUtils.TAU);
+            ctx.stroke();
+
+            // Orbiting astral sentinel node
+            const nodeA = this.elapsed * (0.16 - i * 0.05) + i * 2.1;
+            const nx = Math.cos(nodeA) * span * (0.44 + i * 0.11);
+            const ny = Math.sin(nodeA) * span * (0.19 + i * 0.05);
+            ctx.setLineDash([]);
+            DrawUtils.drawCircle(ctx, nx, ny, 2.6, {
+              fill: i === 0 ? PALETTE.portalCyan : PALETTE.goldBright,
+            });
+            ctx.restore();
+          }
+        }
+        ctx.restore();
+      }
 
       // Subtle outer celestial arcs
       ctx.save();
@@ -2675,16 +2756,55 @@
   const MirrorPanelRenderer = {
     renderAll(ctx, board, inkRatio = 1) {
       const active = MirrorPanels.getActivePanels();
+      const showHints = Boolean(
+        typeof LevelManager !== 'undefined' && LevelManager.getCurrentLevel()?.visualHints
+      );
       for (let i = 0; i < active.length; i++) {
         const panel = active[i];
         const geo = MirrorPanels.getStationGeometry(panel, board);
 
         this.renderConduit(ctx, panel, geo);
         this.renderConstellationBeam(ctx, panel, geo, board);
+        if (showHints && !panel.isAligned) {
+          this.renderVisualHints(ctx, panel, geo);
+        }
         this.renderReceptor(ctx, panel, geo, board, inkRatio);
         this.renderMirrorHousing(ctx, panel, geo);
         this.renderSwitchMedallion(ctx, panel, geo);
       }
+    },
+
+    renderVisualHints(ctx, panel, geo) {
+      const pulse = 0.45 + 0.55 * Math.sin((CosmosLayer.elapsed || 0) * 3.2);
+      const { x, y } = geo.mirrorPos;
+
+      ctx.save();
+      // 1. Target reflection guide sightline toward constellation receptor
+      if (!panel.mirrorAligned) {
+        ctx.strokeStyle = `rgba(96, 165, 250, ${(0.22 + 0.18 * pulse).toFixed(3)})`;
+        ctx.lineWidth = 1.35;
+        ctx.setLineDash([4, 5]);
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(geo.receptorPos.x, geo.receptorPos.y);
+        ctx.stroke();
+
+        // Target normal aim tick on mirror gimbal perimeter
+        const tickInner = MathUtils.polarToCartesian(x, y, geo.mirrorRadius * 1.16, panel.targetNormal);
+        const tickOuter = MathUtils.polarToCartesian(x, y, geo.mirrorRadius * 1.46, panel.targetNormal);
+        ctx.setLineDash([]);
+        ctx.strokeStyle = `rgba(242, 212, 121, ${(0.55 + 0.35 * pulse).toFixed(3)})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(tickInner.x, tickInner.y);
+        ctx.lineTo(tickOuter.x, tickOuter.y);
+        ctx.stroke();
+
+        DrawUtils.drawCircle(ctx, tickOuter.x, tickOuter.y, 2.3, {
+          fill: PALETTE.portalCyan,
+        });
+      }
+      ctx.restore();
     },
 
     renderConduit(ctx, panel, geo) {
@@ -3068,6 +3188,36 @@
         [1, 4],
       ],
     },
+    {
+      id: 'draco',
+      name: 'Draco',
+      latinTitle: 'The Astral Dragon',
+      mirrorId: 'M2',
+      sourceRing: 'outer',
+      catalogDefault: false,
+      stars: [
+        { x: -0.72, y: 0.44 },
+        { x: -0.46, y: 0.14, major: true },
+        { x: -0.58, y: -0.34 },
+        { x: -0.14, y: -0.54, major: true },
+        { x: 0.18, y: -0.22 },
+        { x: 0.56, y: -0.34, major: true },
+        { x: 0.74, y: -0.02 },
+        { x: 0.46, y: 0.18 },
+        { x: 0.08, y: 0.34, major: true },
+      ],
+      edges: [
+        [0, 1],
+        [1, 2],
+        [2, 3],
+        [3, 4],
+        [4, 5],
+        [5, 6],
+        [6, 7],
+        [7, 4],
+        [4, 8],
+      ],
+    },
   ];
 
   const ConstellationSystem = {
@@ -3111,7 +3261,7 @@
       this.entries =
         Array.isArray(activeIds) && activeIds.length > 0
           ? this.allEntries.filter((e) => activeIds.indexOf(e.id) !== -1)
-          : [...this.allEntries];
+          : this.allEntries.filter((e) => e.catalogDefault !== false);
 
       for (let i = 0; i < this.allEntries.length; i++) {
         const e = this.allEntries[i];
@@ -3515,19 +3665,42 @@
         activeMirrorIds: ['M1'],
         activeConstellations: ['lyra'],
         isTutorial: true,
+        visualHints: false,
+        theme: {
+          id: 'dawn',
+          skyStops: ['#1b2a4a', '#111b36', '#070b18'],
+          accentGlow: null,
+          orbitRings: false,
+          boardWash: null,
+          headerLeft: 'FOLIO I · SPHAERA CAELESTIS',
+          headerRight: 'DECLINATIO XXIII° XXVII′',
+          footerText: 'TABULA ASTRONOMICA  ◆  CALIBRATIO HORIZONTIS',
+        },
       },
       {
-        id: 'chart-2-zenith',
+        id: 'level-2-astral',
         roman: 'II',
-        label: 'II · Zenith',
-        title: 'Level 2: Celestial Zenith',
-        inkSeconds: 70,
-        wheelStart: { outer: MathUtils.TAU / 4, middle: MathUtils.TAU / 3, inner: 0 },
-        mirrorStarts: [Math.PI / 4, (3 * Math.PI) / 4, (5 * Math.PI) / 4, (3 * Math.PI) / 2],
-        activeWheelIds: ['outer', 'middle', 'inner'],
-        activeMirrorIds: ['M1', 'M2', 'M3', 'M4'],
-        activeConstellations: ['lyra', 'orionis', 'cassiopeia', 'cygnus'],
+        label: 'II · Astral',
+        title: 'Level 2: Astral Alignment',
+        inkSeconds: 95,
+        wheelStart: { outer: MathUtils.TAU / 4, middle: MathUtils.TAU / 6, inner: 0 },
+        mirrorStarts: [Math.PI / 2, Math.PI / 4, (5 * Math.PI) / 4, (3 * Math.PI) / 2],
+        activeWheelIds: ['outer', 'middle'],
+        activeMirrorIds: ['M1', 'M2'],
+        activeConstellations: ['lyra', 'draco'],
         isTutorial: false,
+        visualHints: true,
+        theme: {
+          id: 'astral',
+          skyStops: ['#22306a', '#151944', '#080a1f'],
+          accentGlow: 'rgba(99, 179, 237, 0.2)',
+          secondaryGlow: 'rgba(139, 92, 246, 0.16)',
+          orbitRings: true,
+          boardWash: 'rgba(165, 196, 232, 0.16)',
+          headerLeft: 'FOLIO II · CONIUNCTIO ASTRALIS',
+          headerRight: 'ASCENSIO RECTA XIIh XLm',
+          footerText: 'SPECULUM ASTRALE  ◆  HARMONIA BINARIA',
+        },
       },
       {
         id: 'chart-3-eclipse',
@@ -3541,6 +3714,18 @@
         activeMirrorIds: ['M1', 'M2', 'M3', 'M4'],
         activeConstellations: ['lyra', 'orionis', 'cassiopeia', 'cygnus'],
         isTutorial: false,
+        visualHints: false,
+        theme: {
+          id: 'eclipse',
+          skyStops: ['#2c1d3d', '#161533', '#070815'],
+          accentGlow: 'rgba(212, 175, 55, 0.15)',
+          secondaryGlow: 'rgba(190, 88, 56, 0.14)',
+          orbitRings: true,
+          boardWash: 'rgba(216, 178, 128, 0.12)',
+          headerLeft: 'FOLIO III · ECLIPSE SOLIS',
+          headerRight: 'AZIMUTHUM CLXXX°',
+          footerText: 'HARMONIA MUNDI  ◆  PORTA CAELESTIS',
+        },
       },
     ],
     currentIndex: 0,
@@ -3850,12 +4035,17 @@
   };
 
   /* =========================================================================
-     9e. Interactive Level 1 Tutorial Instruction System
+     9e. Interactive Tutorial & Level Visual Hint System
      ========================================================================= */
   const TutorialGuide = {
     getStepInfo(state) {
       const level = LevelManager.getCurrentLevel();
-      if (!level || !level.isTutorial || !state || state.mode !== GAME_STATES.ACTIVE) {
+      if (
+        !level ||
+        (!level.isTutorial && !level.visualHints) ||
+        !state ||
+        state.mode !== GAME_STATES.ACTIVE
+      ) {
         return null;
       }
 
@@ -3863,33 +4053,86 @@
         if (SkyPortal.state === 'entering' || SkyPortal.state === 'entered') {
           return null;
         }
-        return {
-          step: 3,
-          total: 3,
-          title: 'Step 3 of 3 · Enter the Sky Portal',
-          hint: 'Lyra is harmonized! Click the glowing Sky Portal at the center.',
-          target: 'portal',
-        };
+        return level.isTutorial
+          ? {
+              step: 3,
+              total: 3,
+              title: 'Step 3 of 3 · Enter the Sky Portal',
+              hint: 'Lyra is harmonized! Click the glowing Sky Portal at the center.',
+              target: 'portal',
+            }
+          : {
+              title: 'Astral Harmony · Portal Unlocked',
+              hint: 'Lyra and Draco are aligned! Click the glowing center Sky Portal.',
+              target: 'portal',
+              isHint: true,
+            };
       }
 
       const m1 = MirrorPanels.getById('M1');
-      if (m1 && !m1.wheelAligned) {
+
+      if (level.isTutorial) {
+        if (m1 && !m1.wheelAligned) {
+          return {
+            step: 1,
+            total: 3,
+            title: 'Step 1 of 3 · Align the Star Wheel',
+            hint: 'Drag the gold star wheel (or use Rotate CCW / Q) until its beam hits Mirror I.',
+            target: 'middle',
+            mirrorId: 'M1',
+          };
+        }
         return {
-          step: 1,
+          step: 2,
           total: 3,
-          title: 'Step 1 of 3 · Align the Star Wheel',
-          hint: 'Drag the gold star wheel (or use Rotate CCW / Q) until its beam hits Mirror I.',
-          target: 'wheel',
+          title: 'Step 2 of 3 · Rotate Mirror I',
+          hint: 'Click Switch SW I twice to turn Mirror I to 180° onto Lyra.',
+          target: 'switch',
+          mirrorId: 'M1',
         };
       }
 
-      return {
-        step: 2,
-        total: 3,
-        title: 'Step 2 of 3 · Rotate Mirror I',
-        hint: 'Click Switch SW I twice to turn Mirror I to 180° onto Lyra.',
-        target: 'switch',
-      };
+      // Level 2 visual hint progression across both rings, switches & constellations
+      const m2 = MirrorPanels.getById('M2');
+      if (m1 && !m1.isAligned) {
+        if (!m1.wheelAligned) {
+          return {
+            title: 'Astral Hint · Alignment I of II (Lyra)',
+            hint: 'Rotate the middle Constellation Ring until starlight reaches Mirror I.',
+            target: 'middle',
+            mirrorId: 'M1',
+            isHint: true,
+          };
+        }
+        return {
+          title: 'Astral Hint · Switch SW I (Lyra)',
+          hint: 'Click Switch SW I to turn Mirror I toward the glowing blue tick (180°).',
+          target: 'switch',
+          mirrorId: 'M1',
+          isHint: true,
+        };
+      }
+
+      if (m2 && !m2.isAligned) {
+        if (!m2.wheelAligned) {
+          return {
+            title: 'Astral Hint · Alignment II of II (Draco)',
+            hint: 'Now drag the Outer Celestial Ring so its emitter hits Mirror II.',
+            target: 'outer',
+            mirrorId: 'M2',
+            isHint: true,
+          };
+        }
+        return {
+          title: 'Astral Hint · Switch SW II (Draco)',
+          hint: 'Click Switch SW II to angle Mirror II toward the blue sightline (180°).',
+          target: 'switch',
+          mirrorId: 'M2',
+          isHint: true,
+        };
+      }
+
+      return null;
     },
 
     render(ctx, board, state) {
@@ -3903,16 +4146,22 @@
       ctx.save();
 
       // 1. Subtle animated golden target ring on the relevant puzzle object
-      if (info.target === 'wheel') {
+      if (info.target === 'middle' || info.target === 'wheel') {
         DrawUtils.drawCircle(ctx, cx, cy, puzzleRadius * (0.64 + 0.025 * pulse), {
           stroke: `rgba(242, 212, 121, ${(0.35 + 0.45 * pulse).toFixed(3)})`,
           lineWidth: 2,
           dash: [6, 5],
         });
+      } else if (info.target === 'outer') {
+        DrawUtils.drawCircle(ctx, cx, cy, puzzleRadius * (0.9 + 0.02 * pulse), {
+          stroke: `rgba(186, 230, 253, ${(0.35 + 0.42 * pulse).toFixed(3)})`,
+          lineWidth: 2,
+          dash: [7, 5],
+        });
       } else if (info.target === 'switch') {
-        const m1 = MirrorPanels.getById('M1');
-        if (m1) {
-          const geom = MirrorPanels.getStationGeometry(m1, board);
+        const panel = MirrorPanels.getById(info.mirrorId || 'M1');
+        if (panel) {
+          const geom = MirrorPanels.getStationGeometry(panel, board);
           DrawUtils.drawCircle(
             ctx,
             geom.switchPos.x,
@@ -3932,7 +4181,7 @@
         });
       }
 
-      // 2. Interactive instruction banner inside the parchment top margin
+      // 2. Interactive instruction / hint banner inside the parchment top margin
       // Yield cleanly while a constellation discovery announcement banner is active
       if (!ConstellationSystem.activeBanner) {
         const inset = Math.max(11, Math.min(board.width, board.height) * 0.028);
@@ -3942,8 +4191,8 @@
         const by = board.y + inset + 26;
 
         DrawUtils.drawRoundedRect(ctx, bx, by, bannerW, bannerH, 9, {
-          fill: 'rgba(11, 19, 43, 0.9)',
-          stroke: PALETTE.gold,
+          fill: info.isHint ? 'rgba(17, 25, 62, 0.92)' : 'rgba(11, 19, 43, 0.9)',
+          stroke: info.isHint ? PALETTE.portalSky : PALETTE.gold,
           lineWidth: 1.3,
           shadowColor: 'rgba(4, 8, 22, 0.4)',
           shadowBlur: 14,
@@ -3953,7 +4202,7 @@
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.font = '700 9.5px "Palatino Linotype", "Book Antiqua", Georgia, serif';
-        ctx.fillStyle = PALETTE.goldBright;
+        ctx.fillStyle = info.isHint ? PALETTE.portalCyan : PALETTE.goldBright;
         ctx.fillText(info.title.toUpperCase(), cx, by + 12.5);
 
         const hintFontSize = bannerW < 360 ? 10 : 11;
@@ -4459,6 +4708,7 @@
       DrawUtils.drawRoundedRect(ctx, x, y, width, height, cornerRadius);
       ctx.clip();
 
+      const levelTheme = LevelManager.getCurrentLevel()?.theme;
       const vignette = ctx.createRadialGradient(
         cx,
         cy,
@@ -4468,7 +4718,7 @@
         Math.max(width, height) * 0.68
       );
       vignette.addColorStop(0, 'rgba(250, 246, 237, 0.42)');
-      vignette.addColorStop(0.65, 'rgba(220, 201, 163, 0.12)');
+      vignette.addColorStop(0.65, (levelTheme && levelTheme.boardWash) || 'rgba(220, 201, 163, 0.12)');
       if (inkRatio < 0.35 && !GameApp.state.session.chartCompleted) {
         const urgency = (1 - inkRatio / 0.35) * (0.28 + 0.1 * Math.sin(CosmosLayer.elapsed * 5));
         vignette.addColorStop(1, `rgba(148, 58, 38, ${(0.22 + urgency).toFixed(3)})`);
