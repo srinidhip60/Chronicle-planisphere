@@ -42,7 +42,7 @@
 
   const CONFIG = Object.freeze({
     title: 'Parchment Planisphere',
-    phaseLabel: 'Phase 12 — Level 2: Astral Alignment',
+    phaseLabel: 'Phase 13 — Level 3: The Hidden Zodiac',
     maxDeltaSeconds: 0.05,
     maxDpr: 2,
     ambientStarCount: 96,
@@ -1188,6 +1188,46 @@
             ctx.restore();
           }
         }
+
+        if (activeTheme.zodiacWheel) {
+          ctx.translate(focusX, focusY);
+          ctx.rotate(this.elapsed * 0.018);
+          const wheelR = Math.max(focusRadius * 1.62, Math.min(width, height) * 0.43);
+          const innerZodiacR = wheelR * 0.84;
+
+          ctx.strokeStyle = 'rgba(212, 175, 55, 0.2)';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.arc(0, 0, wheelR, 0, MathUtils.TAU);
+          ctx.stroke();
+
+          ctx.strokeStyle = 'rgba(192, 132, 252, 0.16)';
+          ctx.setLineDash([4, 6]);
+          ctx.beginPath();
+          ctx.arc(0, 0, innerZodiacR, 0, MathUtils.TAU);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.font = '600 10px "Palatino Linotype", "Book Antiqua", Georgia, serif';
+          for (let h = 0; h < 12; h++) {
+            const angle = (h / 12) * MathUtils.TAU - Math.PI / 2;
+            const p0 = MathUtils.polarToCartesian(0, 0, innerZodiacR, angle);
+            const p1 = MathUtils.polarToCartesian(0, 0, wheelR, angle);
+            ctx.strokeStyle = 'rgba(212, 175, 55, 0.16)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(p0.x, p0.y);
+            ctx.lineTo(p1.x, p1.y);
+            ctx.stroke();
+
+            const midA = angle + MathUtils.TAU / 24;
+            const labelPos = MathUtils.polarToCartesian(0, 0, (innerZodiacR + wheelR) * 0.5, midA);
+            ctx.fillStyle = h % 2 === 0 ? 'rgba(242, 212, 121, 0.34)' : 'rgba(216, 180, 254, 0.28)';
+            ctx.fillText(ROMAN_NUMERALS[h], labelPos.x, labelPos.y);
+          }
+        }
         ctx.restore();
       }
 
@@ -2022,7 +2062,8 @@
       }
       if (StarWheel.isLayerActive('middle')) {
         this.drawEmitterNode(ctx, cx, cy, (midR1 + midR2) * 0.5, layerMiddle.angle - Math.PI / 6);
-        if (MirrorPanels.isPanelActive('M3')) {
+        const m3Panel = MirrorPanels.getById('M3');
+        if (MirrorPanels.isPanelActive('M3') && m3Panel && m3Panel.sourceRing === 'middle') {
           this.drawEmitterNode(
             ctx,
             cx,
@@ -2081,6 +2122,13 @@
         ctx.fill();
         ctx.stroke();
         ctx.restore();
+      }
+
+      const m3InnerPanel = MirrorPanels.getById('M3');
+      if (StarWheel.isLayerActive('inner') && MirrorPanels.isPanelActive('M3') && m3InnerPanel && m3InnerPanel.sourceRing === 'inner') {
+        const innerEmitterR = (inR1 + inR2) * 0.5;
+        this.drawEmitterNode(ctx, cx, cy, innerEmitterR, layerInner.angle - Math.PI / 6);
+        this.drawEmitterNode(ctx, cx, cy, innerEmitterR, layerInner.angle + (5 * Math.PI) / 6);
       }
 
       // 5. Central Rotating Hub
@@ -2442,6 +2490,7 @@
         id: 'M1',
         roman: 'I',
         stationAngle: -Math.PI / 6, // -30° (NE)
+        defaultSourceRing: 'middle',
         sourceRing: 'middle',
         emitterOffsets: [-Math.PI / 6, (5 * Math.PI) / 6],
         initialNormal: Math.PI / 2, // 90°
@@ -2465,6 +2514,7 @@
         id: 'M2',
         roman: 'II',
         stationAngle: Math.PI / 6, // +30° (SE)
+        defaultSourceRing: 'outer',
         sourceRing: 'outer',
         emitterOffsets: [0, Math.PI],
         initialNormal: Math.PI / 2, // 90°
@@ -2488,6 +2538,7 @@
         id: 'M3',
         roman: 'III',
         stationAngle: (5 * Math.PI) / 6, // +150° (SW)
+        defaultSourceRing: 'middle',
         sourceRing: 'middle',
         emitterOffsets: [-Math.PI / 6, (5 * Math.PI) / 6],
         initialNormal: (3 * Math.PI) / 2, // 270°
@@ -2511,6 +2562,7 @@
         id: 'M4',
         roman: 'IV',
         stationAngle: -(5 * Math.PI) / 6, // -150° (NW)
+        defaultSourceRing: 'outer',
         sourceRing: 'outer',
         emitterOffsets: [0, Math.PI],
         initialNormal: (7 * Math.PI) / 4, // 315°
@@ -2532,6 +2584,7 @@
       },
     ],
     activePanelIds: ['M1', 'M2', 'M3', 'M4'],
+    switchTargets: { M1: ['M1'], M2: ['M2'], M3: ['M3'], M4: ['M4'] },
     hoveredSwitchId: null,
     hoveredMirrorId: null,
     pressedSwitchId: null,
@@ -2545,12 +2598,28 @@
       return this.panels.filter((p) => this.isPanelActive(p.id));
     },
 
-    reset(startNormals = null, activeIds = ['M1', 'M2', 'M3', 'M4']) {
+    getSwitchTargets(switchId) {
+      const targetIds = this.switchTargets[switchId] || [switchId];
+      return targetIds
+        .map((id) => this.getById(id))
+        .filter((p) => p && this.isPanelActive(p.id));
+    },
+
+    reset(startNormals = null, activeIds = ['M1', 'M2', 'M3', 'M4'], options = {}) {
       this.activePanelIds = Array.isArray(activeIds) && activeIds.length > 0
         ? [...activeIds]
         : ['M1', 'M2', 'M3', 'M4'];
+      this.switchTargets = {
+        M1: ['M1'],
+        M2: ['M2'],
+        M3: ['M3'],
+        M4: ['M4'],
+        ...(options && options.mirrorLinks ? options.mirrorLinks : {}),
+      };
+      const sourceOverrides = options && options.sourceRings ? options.sourceRings : {};
       for (let i = 0; i < this.panels.length; i++) {
         const p = this.panels[i];
+        p.sourceRing = sourceOverrides[p.id] || p.defaultSourceRing || p.sourceRing;
         const startAngle =
           startNormals && startNormals[i] !== undefined ? startNormals[i] : p.initialNormal;
         p.angle = startAngle;
@@ -2562,6 +2631,7 @@
         p.switchPulse = 0;
         p.conduitPulse = 0;
         p.lastToggleMs = 0;
+        p.lastAffectedIds = [];
         p.snapFlash = 0;
         p.wheelAligned = false;
         p.mirrorAligned = false;
@@ -2664,26 +2734,34 @@
     },
 
     /**
-     * Toggles the designated switch and rotates its connected mirror by exactly 45°.
-     * Rejects overlapping calls while the mirror is animating or within debounce window.
+     * Toggles the designated switch and rotates its connected mirror panel(s) by exactly 45°.
+     * Rejects overlapping calls while any connected mirror is animating or within debounce window.
      */
     toggleSwitch(id, nowMs = performance.now()) {
       if (!this.isPanelActive(id)) return null;
       const panel = this.getById(id);
       if (!panel) return null;
 
-      if (panel.isRotating || nowMs - panel.lastToggleMs < this.TOGGLE_DEBOUNCE_MS) {
+      const targets = this.getSwitchTargets(id);
+      if (
+        targets.length === 0 ||
+        targets.some((t) => t.isRotating) ||
+        nowMs - panel.lastToggleMs < this.TOGGLE_DEBOUNCE_MS
+      ) {
         return null;
       }
 
       panel.lastToggleMs = nowMs;
       panel.toggleActive = !panel.toggleActive;
       panel.toggleSide = panel.toggleActive ? 1 : -1;
-      panel.targetAngle += this.STEP_RAD; // Exactly +45 degrees
-      panel.isRotating = true;
+      for (let i = 0; i < targets.length; i++) {
+        targets[i].targetAngle += this.STEP_RAD; // Exactly +45 degrees
+        targets[i].isRotating = true;
+      }
+      panel.lastAffectedIds = targets.map((t) => t.id);
       panel.switchPulse = 1;
       panel.conduitPulse = 1;
-      this.focusedMirrorId = panel.id;
+      this.focusedMirrorId = targets[0].id;
 
       SoundEngine.playSwitchToggle(panel.toggleActive);
       return panel;
@@ -2763,7 +2841,7 @@
         const panel = active[i];
         const geo = MirrorPanels.getStationGeometry(panel, board);
 
-        this.renderConduit(ctx, panel, geo);
+        this.renderConduit(ctx, panel, geo, board);
         this.renderConstellationBeam(ctx, panel, geo, board);
         if (showHints && !panel.isAligned) {
           this.renderVisualHints(ctx, panel, geo);
@@ -2807,43 +2885,87 @@
       ctx.restore();
     },
 
-    renderConduit(ctx, panel, geo) {
-      const active =
-        MirrorPanels.hoveredSwitchId === panel.id ||
-        MirrorPanels.hoveredMirrorId === panel.id ||
-        panel.isAligned ||
-        panel.toggleActive;
+    renderConduit(ctx, panel, geo, board) {
+      const targets = MirrorPanels.getSwitchTargets(panel.id);
+      const { cx, cy, puzzleRadius } = board;
 
-      ctx.save();
-      ctx.strokeStyle = panel.isAligned
-        ? 'rgba(212, 175, 55, 0.88)'
-        : active
-          ? 'rgba(154, 118, 28, 0.78)'
-          : 'rgba(154, 118, 28, 0.36)';
-      ctx.lineWidth = active ? 2 : 1.25;
-      ctx.setLineDash(panel.isAligned || panel.conduitPulse > 0 ? [] : [3, 3]);
-      ctx.beginPath();
-      ctx.moveTo(geo.switchPos.x, geo.switchPos.y);
-      ctx.lineTo(geo.mirrorPos.x, geo.mirrorPos.y);
-      ctx.stroke();
+      for (let i = 0; i < targets.length; i++) {
+        const target = targets[i];
+        const targetGeo =
+          target.id === panel.id ? geo : MirrorPanels.getStationGeometry(target, board);
+        const p0 = geo.switchPos;
+        const p1 = targetGeo.mirrorPos;
 
-      // Travelling golden impulse spark along conduit during switch toggle
-      if (panel.conduitPulse > 0) {
-        const t = 1 - panel.conduitPulse;
-        const sx = MathUtils.lerp(geo.switchPos.x, geo.mirrorPos.x, t);
-        const sy = MathUtils.lerp(geo.switchPos.y, geo.mirrorPos.y, t);
-        DrawUtils.drawCircle(ctx, sx, sy, 3.4, {
-          fill: PALETTE.goldBright,
-          stroke: PALETTE.ivory,
-          lineWidth: 0.8,
-        });
+        const isCross = target.id !== panel.id;
+        const active =
+          MirrorPanels.hoveredSwitchId === panel.id ||
+          MirrorPanels.hoveredMirrorId === target.id ||
+          target.isAligned ||
+          panel.toggleActive;
+
+        // Route cross-station conduits smoothly around the outer perimeter of the wheel
+        let ctrlX = (p0.x + p1.x) * 0.5;
+        let ctrlY = (p0.y + p1.y) * 0.5;
+        if (isCross) {
+          const midDist = MathUtils.distance(ctrlX, ctrlY, cx, cy);
+          if (midDist < puzzleRadius * 1.15) {
+            ctrlY = cy + puzzleRadius * 1.24 * (ctrlY >= cy ? 1 : -1);
+          } else {
+            const outAngle = Math.atan2(ctrlY - cy, ctrlX - cx);
+            const push = Math.max(midDist, puzzleRadius * 1.16);
+            ctrlX = cx + Math.cos(outAngle) * push;
+            ctrlY = cy + Math.sin(outAngle) * push;
+          }
+        }
+
+        ctx.save();
+        ctx.strokeStyle = target.isAligned
+          ? 'rgba(212, 175, 55, 0.9)'
+          : active
+            ? isCross
+              ? 'rgba(180, 134, 34, 0.85)'
+              : 'rgba(154, 118, 28, 0.78)'
+            : isCross
+              ? 'rgba(139, 92, 246, 0.34)'
+              : 'rgba(154, 118, 28, 0.36)';
+        ctx.lineWidth = active ? (isCross ? 2.2 : 2) : 1.35;
+        ctx.setLineDash(target.isAligned || panel.conduitPulse > 0 ? [] : isCross ? [5, 4] : [3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.y);
+        if (isCross) {
+          ctx.quadraticCurveTo(ctrlX, ctrlY, p1.x, p1.y);
+        } else {
+          ctx.lineTo(p1.x, p1.y);
+        }
+        ctx.stroke();
+
+        // Travelling golden impulse spark along conduit during switch toggle
+        if (panel.conduitPulse > 0) {
+          const t = 1 - panel.conduitPulse;
+          const u = 1 - t;
+          const sx = isCross
+            ? u * u * p0.x + 2 * u * t * ctrlX + t * t * p1.x
+            : MathUtils.lerp(p0.x, p1.x, t);
+          const sy = isCross
+            ? u * u * p0.y + 2 * u * t * ctrlY + t * t * p1.y
+            : MathUtils.lerp(p0.y, p1.y, t);
+          DrawUtils.drawCircle(ctx, sx, sy, 3.4, {
+            fill: PALETTE.goldBright,
+            stroke: PALETTE.ivory,
+            lineWidth: 0.8,
+          });
+        }
+        ctx.restore();
       }
-      ctx.restore();
     },
 
     renderConstellationBeam(ctx, panel, geo, board) {
       const { cx, cy, puzzleRadius } = board;
-      const wheelEdge = MathUtils.polarToCartesian(cx, cy, puzzleRadius * 0.93, panel.stationAngle);
+      const sourceLayer = StarWheel.layers[panel.sourceRing];
+      const emitRatio = sourceLayer
+        ? (sourceLayer.innerRatio + sourceLayer.outerRatio) * 0.5
+        : 0.93;
+      const wheelEdge = MathUtils.polarToCartesian(cx, cy, puzzleRadius * emitRatio, panel.stationAngle);
 
       // Incoming starlight beam from Star Wheel emitter to Mirror Panel
       if (panel.wheelAligned) {
@@ -3082,7 +3204,12 @@
       });
       ctx.restore();
 
-      // Switch numeral + Active/Inactive state tag
+      // Switch numeral + target routing + Active/Inactive state tag
+      const targets = MirrorPanels.getSwitchTargets(panel.id);
+      const isCustomRoute = targets.length > 1 || (targets[0] && targets[0].id !== panel.id);
+      const tagLabel = isCustomRoute
+        ? `SW ${panel.roman} → ${targets.map((t) => t.roman).join('+')}`
+        : `SW ${panel.roman} · ${isEngaged ? 'ON' : 'OFF'}`;
       const tagSize = MathUtils.clamp(Math.round(r * 0.56), 8, 10);
       ctx.save();
       ctx.font = `700 ${tagSize}px "Palatino Linotype", "Book Antiqua", Georgia, serif`;
@@ -3090,7 +3217,7 @@
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(
-        `SW ${panel.roman} · ${isEngaged ? 'ON' : 'OFF'}`,
+        tagLabel,
         x,
         y + plateH * 0.5 + tagSize * 0.95
       );
@@ -3218,6 +3345,92 @@
         [4, 8],
       ],
     },
+    {
+      id: 'scorpius',
+      name: 'Scorpius',
+      latinTitle: 'The Celestial Scorpion',
+      mirrorId: 'M1',
+      sourceRing: 'middle',
+      catalogDefault: false,
+      stars: [
+        { x: -0.68, y: 0.42 },
+        { x: -0.58, y: 0.64, major: true },
+        { x: -0.26, y: 0.52 },
+        { x: -0.06, y: 0.14 },
+        { x: 0.16, y: -0.14, major: true },
+        { x: 0.46, y: -0.34 },
+        { x: 0.66, y: -0.58, major: true },
+        { x: 0.68, y: -0.1 },
+      ],
+      edges: [
+        [0, 1],
+        [1, 2],
+        [2, 3],
+        [3, 4],
+        [4, 5],
+        [5, 6],
+        [4, 7],
+      ],
+    },
+    {
+      id: 'aquarius',
+      name: 'Aquarius',
+      latinTitle: 'The Water Bearer',
+      mirrorId: 'M2',
+      sourceRing: 'outer',
+      catalogDefault: false,
+      stars: [
+        { x: -0.54, y: -0.46, major: true },
+        { x: -0.18, y: -0.58 },
+        { x: 0.14, y: -0.32, major: true },
+        { x: -0.22, y: -0.18 },
+        { x: 0.34, y: -0.02 },
+        { x: 0.08, y: 0.24 },
+        { x: 0.44, y: 0.42 },
+        { x: 0.18, y: 0.64, major: true },
+        { x: 0.68, y: 0.58 },
+      ],
+      edges: [
+        [0, 1],
+        [1, 2],
+        [2, 3],
+        [3, 0],
+        [2, 4],
+        [4, 5],
+        [5, 6],
+        [6, 7],
+        [6, 8],
+      ],
+    },
+    {
+      id: 'sagittarius',
+      name: 'Sagittarius',
+      latinTitle: 'The Celestial Archer',
+      mirrorId: 'M3',
+      sourceRing: 'inner',
+      catalogDefault: false,
+      stars: [
+        { x: -0.62, y: 0.36 },
+        { x: -0.28, y: -0.02, major: true },
+        { x: 0.06, y: -0.44 },
+        { x: 0.56, y: -0.54, major: true },
+        { x: 0.34, y: 0.04, major: true },
+        { x: 0.68, y: 0.28 },
+        { x: -0.06, y: 0.48 },
+        { x: -0.42, y: -0.38 },
+      ],
+      edges: [
+        [0, 1],
+        [1, 2],
+        [2, 3],
+        [1, 4],
+        [4, 5],
+        [4, 6],
+        [6, 0],
+        [7, 1],
+        [1, 3],
+      ],
+    },
   ];
 
   const ConstellationSystem = {
@@ -3240,6 +3453,7 @@
         wheelAligned: false,
         mirrorAligned: false,
         discovered: false,
+        hiddenPattern: false,
         glowAnim: 0, // 0..1 trace-in glow animation upon discovery
         pulse: 0,
         incorrectFlash: 0,
@@ -3254,7 +3468,7 @@
       return entry;
     },
 
-    reset(activeIds = null) {
+    reset(activeIds = null, options = {}) {
       this.discoveredIds.clear();
       this.activeBanner = null;
       this.harmonyBannerShown = false;
@@ -3263,12 +3477,14 @@
           ? this.allEntries.filter((e) => activeIds.indexOf(e.id) !== -1)
           : this.allEntries.filter((e) => e.catalogDefault !== false);
 
+      const hidden = Boolean(options && options.hiddenConstellations);
       for (let i = 0; i < this.allEntries.length; i++) {
         const e = this.allEntries[i];
         e.status = 'unaligned';
         e.wheelAligned = false;
         e.mirrorAligned = false;
         e.discovered = false;
+        e.hiddenPattern = hidden;
         e.glowAnim = 0;
         e.pulse = 0;
         e.incorrectFlash = 0;
@@ -3333,14 +3549,19 @@
           newlyDiscovered.length === 1
             ? `${newlyDiscovered[0].name} — ${newlyDiscovered[0].latinTitle}`
             : `${names} Awakened`;
+        const isAll = this.discoveredIds.size === this.entries.length;
+        const isHiddenSign = Boolean(newlyDiscovered[0] && newlyDiscovered[0].hiddenPattern);
         this.activeBanner = {
-          kicker:
-            this.discoveredIds.size === this.entries.length
-              ? 'All Constellations Charted'
+          kicker: isAll
+            ? isHiddenSign
+              ? 'Hidden Zodiac Unveiled'
+              : 'All Constellations Charted'
+            : isHiddenSign
+              ? 'Zodiac Sign Discovered'
               : 'Constellation Discovered',
           title,
           timer: 3.1,
-          isHarmony: this.discoveredIds.size === this.entries.length,
+          isHarmony: isAll,
         };
       }
 
@@ -3365,11 +3586,18 @@
 
         if (e.wheelAligned && !e.mirrorAligned) {
           e.incorrectFlash = 0.95;
-          mismatched.push(`Rotate Mirror ${e.mirrorId.replace('M', '')} to complete ${e.name}`);
+          const labelName = e.hiddenPattern && !e.discovered ? 'hidden sign' : e.name;
+          mismatched.push(`Rotate Mirror ${e.mirrorId.replace('M', '')} to complete ${labelName}`);
         } else if (!e.wheelAligned && e.mirrorAligned) {
           e.incorrectFlash = 0.95;
-          const ringLabel = e.sourceRing === 'outer' ? 'Outer Ring' : 'Middle Ring';
-          mismatched.push(`Align ${ringLabel} for ${e.name}`);
+          const ringLabel =
+            e.sourceRing === 'outer'
+              ? 'Outer Ring'
+              : e.sourceRing === 'inner'
+                ? 'Inner Ring'
+                : 'Middle Ring';
+          const labelName = e.hiddenPattern && !e.discovered ? 'hidden sign' : e.name;
+          mismatched.push(`Align ${ringLabel} for ${labelName}`);
         } else if (!targetRingId) {
           e.incorrectFlash = 0.65;
         }
@@ -3379,9 +3607,12 @@
         return { isMisaligned: true, message: mismatched[0] };
       }
       if (!targetRingId && this.discoveredIds.size < this.entries.length) {
+        const maxRoman = MirrorPanels.getActivePanels()
+          .map((p) => p.roman)
+          .join(', ');
         return {
           isMisaligned: true,
-          message: 'Misaligned: Align Wheel emitters with Mirrors I–IV',
+          message: `Misaligned: Align Wheel emitters with Mirrors ${maxRoman}`,
         };
       }
       return { isMisaligned: false, message: '' };
@@ -3431,7 +3662,7 @@
       const glowAnim = entry ? entry.glowAnim : 0;
       const pulse = entry ? entry.pulse : 0;
 
-      // Discovery expanding starlight halo
+      // Discovery expanding starlight halo & dual zodiac shockwave rings
       if (isAligned || isDiscovered || pulse > 0) {
         const auraR = r * (1.8 + pulse * 0.9);
         const auraAlpha = isAligned ? 0.55 : isDiscovered ? 0.28 : pulse * 0.45;
@@ -3439,6 +3670,19 @@
         aura.addColorStop(0, `rgba(242, 212, 121, ${auraAlpha.toFixed(3)})`);
         aura.addColorStop(1, 'rgba(242, 212, 121, 0)');
         DrawUtils.drawCircle(ctx, x, y, auraR, { fill: aura });
+
+        if (pulse > 0.05) {
+          const ringExpand = r * (1.05 + (1 - pulse) * 1.45);
+          DrawUtils.drawCircle(ctx, x, y, ringExpand, {
+            stroke: `rgba(242, 212, 121, ${(pulse * 0.85).toFixed(3)})`,
+            lineWidth: 2,
+          });
+          DrawUtils.drawCircle(ctx, x, y, ringExpand * 0.78, {
+            stroke: `rgba(192, 132, 252, ${(pulse * 0.7).toFixed(3)})`,
+            lineWidth: 1.4,
+            dash: [3, 3],
+          });
+        }
       }
 
       // Incorrect alignment subtle copper-amber warning halo
@@ -3486,24 +3730,40 @@
       const totalEdges = edges.length;
       const traceProgress = isDiscovered ? MathUtils.clamp(glowAnim * 1.25, 0, 1) : 0;
 
+      const isVeiled = Boolean(entry.hiddenPattern && !isDiscovered);
+
       ctx.save();
 
-      // 1. Base guide edges fade gently for undiscovered constellations as ink runs low
-      const guideAlpha = isDiscovered ? 0.28 : 0.05 + 0.19 * MathUtils.clamp(inkRatio, 0, 1);
-      ctx.strokeStyle = isDiscovered
-        ? `rgba(212, 175, 55, ${guideAlpha.toFixed(3)})`
-        : `rgba(230, 222, 200, ${guideAlpha.toFixed(3)})`;
-      ctx.lineWidth = 1;
-      ctx.setLineDash([2, 2]);
-      ctx.beginPath();
-      for (let i = 0; i < edges.length; i++) {
-        const a = stars[edges[i][0]];
-        const b = stars[edges[i][1]];
-        ctx.moveTo(cx + a.x * scale, cy + a.y * scale);
-        ctx.lineTo(cx + b.x * scale, cy + b.y * scale);
+      // 1. Base guide edges fade gently for standard constellations; hidden zodiac conceals lines until discovered
+      if (isVeiled) {
+        const veilAlpha = (0.28 + 0.14 * Math.sin((CosmosLayer.elapsed || 0) * 2.6)).toFixed(3);
+        DrawUtils.drawCircle(ctx, cx, cy, scale * 0.9, {
+          stroke: `rgba(192, 132, 252, ${veilAlpha})`,
+          lineWidth: 1,
+          dash: [2, 4],
+        });
+        ctx.font = `700 ${Math.max(8, Math.round(scale * 0.75))}px "Palatino Linotype", Georgia, serif`;
+        ctx.fillStyle = 'rgba(216, 180, 254, 0.52)';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('?', cx, cy + 1);
+      } else {
+        const guideAlpha = isDiscovered ? 0.28 : 0.05 + 0.19 * MathUtils.clamp(inkRatio, 0, 1);
+        ctx.strokeStyle = isDiscovered
+          ? `rgba(212, 175, 55, ${guideAlpha.toFixed(3)})`
+          : `rgba(230, 222, 200, ${guideAlpha.toFixed(3)})`;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([2, 2]);
+        ctx.beginPath();
+        for (let i = 0; i < edges.length; i++) {
+          const a = stars[edges[i][0]];
+          const b = stars[edges[i][1]];
+          ctx.moveTo(cx + a.x * scale, cy + a.y * scale);
+          ctx.lineTo(cx + b.x * scale, cy + b.y * scale);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
       }
-      ctx.stroke();
-      ctx.setLineDash([]);
 
       // 2. Animated glowing constellation lines when discovered/aligned
       if (isDiscovered && traceProgress > 0) {
@@ -3560,7 +3820,11 @@
       const fontSize = MathUtils.clamp(Math.round(r * 0.62), 8, 11);
       const isTop = y < board.cy;
       const labelY = isTop ? y - r - fontSize * 0.85 : y + r + fontSize * 0.9;
-      const text = entry.discovered ? entry.name.toUpperCase() : '···';
+      const text = entry.discovered
+        ? entry.name.toUpperCase()
+        : entry.hiddenPattern
+          ? 'HIDDEN SIGN'
+          : '···';
 
       ctx.save();
       ctx.font = `700 ${fontSize}px "Palatino Linotype", "Book Antiqua", Georgia, serif`;
@@ -3635,7 +3899,11 @@
       for (let i = 0; i < items.length; i++) {
         const e = items[i];
         const ix = startX + i * spacing;
-        const label = e.discovered ? `✦ ${e.name}` : `◇ ${e.name}`;
+        const label = e.discovered
+          ? `✦ ${e.name}`
+          : e.hiddenPattern
+            ? '◇ Occulted'
+            : `◇ ${e.name}`;
         ctx.fillStyle =
           e.status === 'aligned'
             ? PALETTE.goldDeep
@@ -3703,28 +3971,40 @@
         },
       },
       {
-        id: 'chart-3-eclipse',
+        id: 'level-3-zodiac',
         roman: 'III',
-        label: 'III · Eclipse',
-        title: 'Level 3: Solar Eclipse',
-        inkSeconds: 65,
-        wheelStart: { outer: MathUtils.TAU / 2, middle: (5 * Math.PI) / 12, inner: MathUtils.TAU / 6 },
-        mirrorStarts: [0, Math.PI / 4, Math.PI, (5 * Math.PI) / 4],
+        label: 'III · Zodiac',
+        title: 'Level 3: The Hidden Zodiac',
+        inkSeconds: 80,
+        wheelStart: { outer: MathUtils.TAU / 3, middle: MathUtils.TAU / 6, inner: -MathUtils.TAU / 3 },
+        mirrorStarts: [Math.PI / 4, Math.PI / 4, (3 * Math.PI) / 2, (7 * Math.PI) / 4],
         activeWheelIds: ['outer', 'middle', 'inner'],
-        activeMirrorIds: ['M1', 'M2', 'M3', 'M4'],
-        activeConstellations: ['lyra', 'orionis', 'cassiopeia', 'cygnus'],
+        activeMirrorIds: ['M1', 'M2', 'M3'],
+        mirrorLinks: {
+          M1: ['M2'],
+          M2: ['M1'],
+          M3: ['M3', 'M2'],
+        },
+        mirrorSourceRings: {
+          M1: 'middle',
+          M2: 'outer',
+          M3: 'inner',
+        },
+        activeConstellations: ['scorpius', 'aquarius', 'sagittarius'],
+        hiddenConstellations: true,
         isTutorial: false,
         visualHints: false,
         theme: {
-          id: 'eclipse',
-          skyStops: ['#2c1d3d', '#161533', '#070815'],
-          accentGlow: 'rgba(212, 175, 55, 0.15)',
-          secondaryGlow: 'rgba(190, 88, 56, 0.14)',
+          id: 'zodiac',
+          zodiacWheel: true,
+          skyStops: ['#2a183b', '#171130', '#070614'],
+          accentGlow: 'rgba(192, 132, 252, 0.2)',
+          secondaryGlow: 'rgba(212, 175, 55, 0.16)',
           orbitRings: true,
-          boardWash: 'rgba(216, 178, 128, 0.12)',
-          headerLeft: 'FOLIO III · ECLIPSE SOLIS',
-          headerRight: 'AZIMUTHUM CLXXX°',
-          footerText: 'HARMONIA MUNDI  ◆  PORTA CAELESTIS',
+          boardWash: 'rgba(196, 158, 212, 0.14)',
+          headerLeft: 'FOLIO III · ZODIACUS OCCULTUS',
+          headerRight: 'SOLSTITIUM · XII SIGNIS',
+          footerText: 'ARCANUM ZODIACALE  ◆  CAELUM REVELATUM',
         },
       },
     ],
@@ -4234,8 +4514,13 @@
     resetBoardState(state) {
       const level = LevelManager.getCurrentLevel();
       StarWheel.reset(level.wheelStart, level.activeWheelIds);
-      MirrorPanels.reset(level.mirrorStarts, level.activeMirrorIds);
-      ConstellationSystem.reset(level.activeConstellations);
+      MirrorPanels.reset(level.mirrorStarts, level.activeMirrorIds, {
+        sourceRings: level.mirrorSourceRings,
+        mirrorLinks: level.mirrorLinks,
+      });
+      ConstellationSystem.reset(level.activeConstellations, {
+        hiddenConstellations: Boolean(level.hiddenConstellations),
+      });
       SkyPortal.reset();
       this.pulseWave = 0;
       this.inspectFlash = 0;
@@ -4261,11 +4546,17 @@
     triggerSwitchToggle(switchId) {
       const toggled = MirrorPanels.toggleSwitch(switchId, performance.now());
       if (!toggled) return false;
-      const nextDeg = String(
-        Math.round((MathUtils.normalizeAngle(toggled.targetAngle) * 180) / Math.PI) % 360
-      ).padStart(3, '0');
+      const targets = MirrorPanels.getSwitchTargets(switchId);
+      const summary = targets
+        .map((t) => {
+          const deg = String(
+            Math.round((MathUtils.normalizeAngle(t.targetAngle) * 180) / Math.PI) % 360
+          ).padStart(3, '0');
+          return `M ${t.roman} → ${deg}°`;
+        })
+        .join(' · ');
       const stateText = toggled.toggleActive ? 'ON' : 'OFF';
-      GameApp.setStatusText(`SW ${toggled.roman} ${stateText} · Mirror → ${nextDeg}°`);
+      GameApp.setStatusText(`SW ${toggled.roman} ${stateText} · ${summary}`);
       this.lastStatusLabel = '';
       return true;
     },
@@ -4761,11 +5052,22 @@
       if (puzzleRadius <= 20) return;
 
       // Outer carved parchment & gold ring halo for layered depth
+      const currentTheme = LevelManager.getCurrentLevel()?.theme;
       DrawUtils.drawCircle(ctx, cx, cy, puzzleRadius * 1.13, {
-        stroke: 'rgba(154, 118, 28, 0.34)',
-        lineWidth: 1,
+        stroke: currentTheme && currentTheme.zodiacWheel
+          ? 'rgba(126, 79, 178, 0.36)'
+          : 'rgba(154, 118, 28, 0.34)',
+        lineWidth: currentTheme && currentTheme.zodiacWheel ? 1.3 : 1,
         dash: [3, 5],
       });
+      if (currentTheme && currentTheme.zodiacWheel) {
+        DrawUtils.drawRingTicks(ctx, cx, cy, puzzleRadius * 1.15, 24, puzzleRadius * 0.03, {
+          stroke: 'rgba(154, 118, 28, 0.42)',
+          lineWidth: 1,
+          majorEvery: 2,
+          majorLength: puzzleRadius * 0.055,
+        });
+      }
       this.renderCardinalCompassLabels(ctx, cx, cy, puzzleRadius * 1.07);
 
       // Subtle hover / inspect illumination around the centered star wheel
