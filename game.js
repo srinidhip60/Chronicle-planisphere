@@ -39,7 +39,7 @@
 
   const CONFIG = Object.freeze({
     title: 'Parchment Planisphere',
-    phaseLabel: 'Phase 3 — Parchment Manuscript',
+    phaseLabel: 'Phase 4 — Star Wheel',
     maxDeltaSeconds: 0.05,
     maxDpr: 2,
     ambientStarCount: 96,
@@ -90,6 +90,17 @@
 
     distance(x1, y1, x2, y2) {
       return Math.hypot(x2 - x1, y2 - y1);
+    },
+
+    normalizeAngle(angle) {
+      const mod = angle % MathUtils.TAU;
+      return mod < 0 ? mod + MathUtils.TAU : mod;
+    },
+
+    wrapAngleDelta(delta) {
+      let d = (delta + Math.PI) % MathUtils.TAU;
+      if (d < 0) d += MathUtils.TAU;
+      return d - Math.PI;
     },
 
     seededRandom(seed) {
@@ -1356,24 +1367,654 @@
   });
 
   /* =========================================================================
-     9. Phase 2: Centered 2D Parchment Game Board & Main Puzzle Area
-        (Input, Update, and Rendering cleanly separated)
+     9. Reusable Star-Wheel Renderer & Interactive Star-Wheel Mechanism
+     ========================================================================= */
+  const StarWheelRenderer = {
+    GLYPH_SEQUENCE: ['sun', 'crescent', 'star8', 'planet', 'comet', 'equinox'],
+
+    CONSTELLATION_SECTORS: [
+      {
+        angleOffset: 0.12,
+        nodes: [
+          { da: -0.34, dr: -0.22, major: true },
+          { da: -0.14, dr: 0.16 },
+          { da: 0.08, dr: -0.08 },
+          { da: 0.28, dr: 0.2, major: true },
+          { da: 0.42, dr: -0.18 },
+        ],
+      },
+      {
+        angleOffset: MathUtils.TAU / 3 + 0.15,
+        nodes: [
+          { da: -0.32, dr: 0.12 },
+          { da: -0.05, dr: -0.24, major: true },
+          { da: 0.22, dr: 0.08 },
+          { da: 0.36, dr: -0.2 },
+          { da: -0.05, dr: -0.24 },
+        ],
+      },
+      {
+        angleOffset: (MathUtils.TAU * 2) / 3 + 0.18,
+        nodes: [
+          { da: -0.36, dr: -0.1 },
+          { da: -0.16, dr: 0.22 },
+          { da: 0.06, dr: 0.24, major: true },
+          { da: 0.26, dr: 0.12 },
+          { da: 0.38, dr: -0.16 },
+        ],
+      },
+    ],
+
+    /**
+     * Reusable annular ring band drawer using even-odd fill.
+     */
+    drawRingAnnulus(ctx, cx, cy, innerR, outerR, options = {}) {
+      if (outerR <= innerR || innerR < 0) return;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, outerR, 0, MathUtils.TAU, false);
+      ctx.arc(cx, cy, innerR, 0, MathUtils.TAU, true);
+
+      if (options.fill) {
+        ctx.fillStyle = options.fill;
+        ctx.fill('evenodd');
+      }
+
+      if (options.highlightAlpha > 0) {
+        ctx.strokeStyle = `rgba(242, 212, 121, ${options.highlightAlpha.toFixed(3)})`;
+        ctx.lineWidth = options.highlightWidth || 3;
+        ctx.beginPath();
+        ctx.arc(cx, cy, outerR - 1, 0, MathUtils.TAU);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(cx, cy, innerR + 1, 0, MathUtils.TAU);
+        ctx.stroke();
+      }
+
+      if (options.stroke) {
+        ctx.strokeStyle = options.stroke;
+        ctx.lineWidth = options.lineWidth || 1.2;
+        ctx.beginPath();
+        ctx.arc(cx, cy, outerR, 0, MathUtils.TAU);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(cx, cy, innerR, 0, MathUtils.TAU);
+        ctx.stroke();
+      }
+      ctx.restore();
+    },
+
+    /**
+     * Reusable vector celestial symbol renderer.
+     */
+    drawCelestialGlyph(ctx, x, y, size, type, rotation = 0, color = PALETTE.goldBright) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(rotation);
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      ctx.lineWidth = Math.max(1, size * 0.14);
+
+      if (type === 'sun') {
+        ctx.beginPath();
+        ctx.arc(0, 0, size * 0.42, 0, MathUtils.TAU);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, 0, size * 0.14, 0, MathUtils.TAU);
+        ctx.fill();
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * MathUtils.TAU;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * size * 0.58, Math.sin(a) * size * 0.58);
+          ctx.lineTo(Math.cos(a) * size * 0.88, Math.sin(a) * size * 0.88);
+          ctx.stroke();
+        }
+      } else if (type === 'crescent') {
+        ctx.beginPath();
+        ctx.arc(0, 0, size * 0.68, -Math.PI * 0.45, Math.PI * 0.45, true);
+        ctx.arc(size * 0.28, 0, size * 0.56, Math.PI * 0.36, -Math.PI * 0.36, false);
+        ctx.closePath();
+        ctx.fill();
+      } else if (type === 'star8') {
+        ctx.beginPath();
+        for (let i = 0; i < 16; i++) {
+          const r = i % 2 === 0 ? size * 0.86 : size * 0.28;
+          const a = (i / 16) * MathUtils.TAU;
+          const px = Math.cos(a) * r;
+          const py = Math.sin(a) * r;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+      } else if (type === 'planet') {
+        ctx.beginPath();
+        ctx.arc(0, 0, size * 0.38, 0, MathUtils.TAU);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.ellipse(0, 0, size * 0.86, size * 0.26, -0.45, 0, MathUtils.TAU);
+        ctx.stroke();
+      } else if (type === 'comet') {
+        ctx.beginPath();
+        ctx.arc(-size * 0.24, -size * 0.12, size * 0.24, 0, MathUtils.TAU);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(-size * 0.08, -size * 0.22);
+        ctx.quadraticCurveTo(size * 0.35, -size * 0.1, size * 0.72, size * 0.35);
+        ctx.moveTo(-size * 0.14, 0);
+        ctx.quadraticCurveTo(size * 0.24, size * 0.22, size * 0.55, size * 0.56);
+        ctx.stroke();
+      } else {
+        // 'equinox'
+        ctx.beginPath();
+        ctx.moveTo(0, -size * 0.76);
+        ctx.lineTo(size * 0.52, 0);
+        ctx.lineTo(0, size * 0.76);
+        ctx.lineTo(-size * 0.52, 0);
+        ctx.closePath();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, 0, size * 0.16, 0, MathUtils.TAU);
+        ctx.fill();
+      }
+
+      ctx.restore();
+    },
+
+    /**
+     * Reusable radial divider spokes and jewel studs.
+     */
+    drawSectorDividers(ctx, cx, cy, innerR, outerR, count, rotation, options = {}) {
+      ctx.save();
+      ctx.strokeStyle = options.stroke || 'rgba(212, 175, 55, 0.45)';
+      ctx.lineWidth = options.lineWidth || 1;
+
+      for (let i = 0; i < count; i++) {
+        const angle = rotation + (i / count) * MathUtils.TAU;
+        const p1 = MathUtils.polarToCartesian(cx, cy, innerR, angle);
+        const p2 = MathUtils.polarToCartesian(cx, cy, outerR, angle);
+        ctx.beginPath();
+        ctx.moveTo(p1.x, p1.y);
+        ctx.lineTo(p2.x, p2.y);
+        ctx.stroke();
+
+        if (options.studColor) {
+          const mid = MathUtils.polarToCartesian(cx, cy, (innerR + outerR) * 0.5, angle);
+          DrawUtils.drawCircle(ctx, mid.x, mid.y, options.studRadius || 1.8, {
+            fill: options.studColor,
+          });
+        }
+      }
+      ctx.restore();
+    },
+
+    /**
+     * Reusable constellation arc plotter for circular parchment rings.
+     */
+    drawConstellationRingPatterns(ctx, cx, cy, midR, bandHalfWidth, rotation) {
+      ctx.save();
+      for (let s = 0; s < this.CONSTELLATION_SECTORS.length; s++) {
+        const sector = this.CONSTELLATION_SECTORS[s];
+        const baseAngle = rotation + sector.angleOffset;
+        const points = sector.nodes.map((node) => {
+          const a = baseAngle + node.da;
+          const r = midR + node.dr * bandHalfWidth * 1.45;
+          const pt = MathUtils.polarToCartesian(cx, cy, r, a);
+          return { x: pt.x, y: pt.y, major: Boolean(node.major) };
+        });
+
+        // Sepia-gold constellation connecting lines
+        ctx.strokeStyle = 'rgba(108, 81, 18, 0.58)';
+        ctx.lineWidth = 1.1;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        for (let i = 0; i < points.length; i++) {
+          if (i === 0) ctx.moveTo(points[i].x, points[i].y);
+          else ctx.lineTo(points[i].x, points[i].y);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Ivory & gold stars
+        for (let i = 0; i < points.length; i++) {
+          const p = points[i];
+          if (p.major) {
+            DrawUtils.drawStarSparkle(ctx, p.x, p.y, 2.7, 0.92, PALETTE.navyDeep);
+            DrawUtils.drawCircle(ctx, p.x, p.y, 2.5, {
+              fill: PALETTE.goldBright,
+              stroke: PALETTE.navyDeep,
+              lineWidth: 0.9,
+            });
+          } else {
+            DrawUtils.drawCircle(ctx, p.x, p.y, 2.1, {
+              fill: PALETTE.ivory,
+              stroke: PALETTE.goldAntique,
+              lineWidth: 0.9,
+            });
+          }
+        }
+      }
+      ctx.restore();
+    },
+
+    /**
+     * Reusable central rotating hub renderer.
+     */
+    drawRotatingHub(ctx, cx, cy, hubR, rotation, flags = {}) {
+      const highlight = flags.selected ? 0.85 : flags.hovered ? 0.5 : 0;
+
+      if (highlight > 0) {
+        const halo = ctx.createRadialGradient(cx, cy, hubR * 0.4, cx, cy, hubR * 1.42);
+        halo.addColorStop(0, `rgba(242, 212, 121, ${(highlight * 0.45).toFixed(3)})`);
+        halo.addColorStop(1, 'rgba(242, 212, 121, 0)');
+        DrawUtils.drawCircle(ctx, cx, cy, hubR * 1.42, { fill: halo });
+      }
+
+      // Gilded outer collar
+      const collarGrad = ctx.createLinearGradient(cx - hubR, cy - hubR, cx + hubR, cy + hubR);
+      collarGrad.addColorStop(0, PALETTE.goldBright);
+      collarGrad.addColorStop(0.5, PALETTE.gold);
+      collarGrad.addColorStop(1, PALETTE.goldAntique);
+
+      DrawUtils.drawCircle(ctx, cx, cy, hubR, {
+        fill: PALETTE.navyDeep,
+        stroke: flags.selected || flags.hovered ? PALETTE.goldBright : collarGrad,
+        lineWidth: flags.selected ? 2.8 : 2.2,
+      });
+
+      // Ivory chapter inlay inside hub
+      DrawUtils.drawCircle(ctx, cx, cy, hubR * 0.78, {
+        stroke: PALETTE.ivoryMuted,
+        lineWidth: 1,
+        dash: [2, 3],
+      });
+
+      // Rotating 8-point gold/ivory compass rose
+      DrawUtils.drawCompassRose(ctx, cx, cy, hubR * 0.72, hubR * 0.25, 8, rotation);
+
+      // Center ivory & gold boss
+      DrawUtils.drawCircle(ctx, cx, cy, Math.max(4, hubR * 0.21), {
+        fill: PALETTE.ivory,
+        stroke: PALETTE.goldAntique,
+        lineWidth: 1.5,
+      });
+      DrawUtils.drawCircle(ctx, cx, cy, Math.max(1.8, hubR * 0.08), {
+        fill: PALETTE.navyDeep,
+      });
+    },
+
+    render(ctx, cx, cy, radius, wheel, pulseWave = 0) {
+      if (radius <= 20) return;
+
+      const outerRimInner = radius * 0.93;
+      const layerOuter = wheel.layers.outer;
+      const layerMiddle = wheel.layers.middle;
+      const layerInner = wheel.layers.inner;
+      const layerHub = wheel.layers.hub;
+
+      // 1. Fixed outer brass calibration rim
+      const bezelGrad = ctx.createLinearGradient(cx - radius, cy - radius, cx + radius, cy + radius);
+      bezelGrad.addColorStop(0, PALETTE.goldBright);
+      bezelGrad.addColorStop(0.5, PALETTE.gold);
+      bezelGrad.addColorStop(1, PALETTE.goldAntique);
+
+      ctx.save();
+      ctx.shadowColor = 'rgba(36, 27, 20, 0.36)';
+      ctx.shadowBlur = 16;
+      ctx.shadowOffsetY = 5;
+      DrawUtils.drawCircle(ctx, cx, cy, radius, { fill: PALETTE.navyDeep });
+      ctx.restore();
+
+      this.drawRingAnnulus(ctx, cx, cy, outerRimInner, radius, {
+        fill: bezelGrad,
+        stroke: PALETTE.goldDeep,
+        lineWidth: 1.4,
+      });
+      DrawUtils.drawRingTicks(ctx, cx, cy, radius * 0.99, 72, radius * 0.028, {
+        stroke: PALETTE.navyDeep,
+        lineWidth: 0.95,
+        majorEvery: 6,
+        majorLength: radius * 0.052,
+      });
+
+      // 2. Layer 0 — Outer Zodiac & Celestial Symbol Ring (Dark Navy + Gold Glyphs)
+      const outerR1 = radius * layerOuter.innerRatio;
+      const outerR2 = radius * layerOuter.outerRatio;
+      const outerGrad = ctx.createRadialGradient(cx, cy, outerR1, cx, cy, outerR2);
+      outerGrad.addColorStop(0, PALETTE.navyMid);
+      outerGrad.addColorStop(0.55, PALETTE.navyDeep);
+      outerGrad.addColorStop(1, '#070d1f');
+
+      const outerHighlight =
+        wheel.selectedLayerId === 'outer' ? 0.85 : wheel.hoveredLayerId === 'outer' ? 0.48 : 0;
+      this.drawRingAnnulus(ctx, cx, cy, outerR1, outerR2, {
+        fill: outerGrad,
+        stroke: PALETTE.gold,
+        lineWidth: 1.5,
+        highlightAlpha: outerHighlight,
+        highlightWidth: 2.8,
+      });
+
+      this.drawSectorDividers(ctx, cx, cy, outerR1, outerR2, 12, layerOuter.angle, {
+        stroke: 'rgba(212, 175, 55, 0.32)',
+        studColor: PALETTE.ivoryMuted,
+        studRadius: 1.4,
+      });
+
+      const glyphRadius = (outerR1 + outerR2) * 0.5;
+      const glyphSize = Math.max(5.5, (outerR2 - outerR1) * 0.34);
+      for (let i = 0; i < 12; i++) {
+        const angle = layerOuter.angle + ((i + 0.5) / 12) * MathUtils.TAU - Math.PI / 2;
+        const pos = MathUtils.polarToCartesian(cx, cy, glyphRadius, angle);
+        const glyphType = this.GLYPH_SEQUENCE[i % this.GLYPH_SEQUENCE.length];
+        const color = i % 2 === 0 ? PALETTE.goldBright : PALETTE.ivory;
+        this.drawCelestialGlyph(ctx, pos.x, pos.y, glyphSize, glyphType, angle + Math.PI / 2, color);
+      }
+
+      // 3. Layer 1 — Middle Constellation & Star-Chart Ring (Parchment + Ivory/Gold Stars)
+      const midR1 = radius * layerMiddle.innerRatio;
+      const midR2 = radius * layerMiddle.outerRatio;
+      const parchmentPattern = ParchmentTexture.getPattern(ctx);
+      const midHighlight =
+        wheel.selectedLayerId === 'middle' ? 0.9 : wheel.hoveredLayerId === 'middle' ? 0.55 : 0;
+
+      this.drawRingAnnulus(ctx, cx, cy, midR1, midR2, {
+        fill: parchmentPattern || PALETTE.parchmentLight,
+        stroke: PALETTE.goldAntique,
+        lineWidth: 1.6,
+        highlightAlpha: midHighlight,
+        highlightWidth: 3,
+      });
+
+      // Subtle ivory sheen ring inside parchment band
+      DrawUtils.drawCircle(ctx, cx, cy, (midR1 + midR2) * 0.5, {
+        stroke: 'rgba(250, 246, 237, 0.55)',
+        lineWidth: 1,
+        dash: [4, 5],
+      });
+      DrawUtils.drawRingTicks(ctx, cx, cy, midR2 * 0.99, 36, radius * 0.02, {
+        stroke: 'rgba(36, 27, 19, 0.55)',
+        lineWidth: 0.9,
+        majorEvery: 3,
+        majorLength: radius * 0.038,
+        rotation: layerMiddle.angle,
+      });
+
+      this.drawConstellationRingPatterns(
+        ctx,
+        cx,
+        cy,
+        (midR1 + midR2) * 0.5,
+        (midR2 - midR1) * 0.5,
+        layerMiddle.angle
+      );
+
+      // 4. Layer 2 — Inner Planisphere Rete Ring (Ivory & Brushed Gold Filigree)
+      const inR1 = radius * layerInner.innerRatio;
+      const inR2 = radius * layerInner.outerRatio;
+      const innerGrad = ctx.createRadialGradient(cx, cy, inR1, cx, cy, inR2);
+      innerGrad.addColorStop(0, PALETTE.navySurface);
+      innerGrad.addColorStop(0.55, PALETTE.navyMid);
+      innerGrad.addColorStop(1, PALETTE.navyDeep);
+
+      const innerHighlight =
+        wheel.selectedLayerId === 'inner' ? 0.9 : wheel.hoveredLayerId === 'inner' ? 0.52 : 0;
+      this.drawRingAnnulus(ctx, cx, cy, inR1, inR2, {
+        fill: innerGrad,
+        stroke: PALETTE.gold,
+        lineWidth: 1.5,
+        highlightAlpha: innerHighlight,
+        highlightWidth: 2.8,
+      });
+
+      this.drawSectorDividers(ctx, cx, cy, inR1, inR2, 6, layerInner.angle, {
+        stroke: PALETTE.goldBright,
+        lineWidth: 1.25,
+        studColor: PALETTE.ivory,
+        studRadius: 2.1,
+      });
+
+      // Small gold pointers extending slightly toward the middle ring
+      for (let p = 0; p < 6; p++) {
+        const angle = layerInner.angle + (p / 6) * MathUtils.TAU - Math.PI / 2;
+        const baseL = MathUtils.polarToCartesian(cx, cy, inR2 - 1, angle - 0.05);
+        const baseR = MathUtils.polarToCartesian(cx, cy, inR2 - 1, angle + 0.05);
+        const tip = MathUtils.polarToCartesian(cx, cy, inR2 + radius * 0.045, angle);
+
+        ctx.save();
+        ctx.fillStyle = p % 2 === 0 ? PALETTE.goldBright : PALETTE.ivory;
+        ctx.strokeStyle = PALETTE.navyDeep;
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.moveTo(baseL.x, baseL.y);
+        ctx.lineTo(tip.x, tip.y);
+        ctx.lineTo(baseR.x, baseR.y);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 5. Central Rotating Hub
+      const hubR = radius * layerHub.outerRatio;
+      this.drawRotatingHub(ctx, cx, cy, hubR, layerHub.angle, {
+        selected: wheel.selectedLayerId === 'hub',
+        hovered: wheel.hoveredLayerId === 'hub',
+      });
+
+      // 6. Stationary Top Index Pointer on Outer Calibration Rim (12 o'clock)
+      const tipY = cy - outerRimInner + 2;
+      const topY = cy - radius - 2;
+      ctx.save();
+      ctx.fillStyle = PALETTE.ivory;
+      ctx.strokeStyle = PALETTE.navyDeep;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(cx, tipY);
+      ctx.lineTo(cx - radius * 0.038, topY);
+      ctx.lineTo(cx + radius * 0.038, topY);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      // 7. Radial harmonic pulse when hub is activated or inspected
+      if (pulseWave > 0) {
+        const progress = 1 - pulseWave;
+        const rippleR = MathUtils.lerp(hubR * 0.8, radius * 0.96, progress);
+        ctx.save();
+        ctx.globalAlpha = pulseWave * 0.78;
+        DrawUtils.drawCircle(ctx, cx, cy, rippleR, {
+          stroke: PALETTE.goldBright,
+          lineWidth: 2.2,
+        });
+        ctx.restore();
+      }
+    },
+  };
+
+  const StarWheel = {
+    layers: {
+      outer: {
+        id: 'outer',
+        label: 'Outer Celestial Ring',
+        innerRatio: 0.68,
+        outerRatio: 0.93,
+        angle: 0,
+        velocity: 0,
+      },
+      middle: {
+        id: 'middle',
+        label: 'Constellation Parchment Ring',
+        innerRatio: 0.4,
+        outerRatio: 0.68,
+        angle: 0.35,
+        velocity: 0,
+      },
+      inner: {
+        id: 'inner',
+        label: 'Inner Planisphere Rete',
+        innerRatio: 0.2,
+        outerRatio: 0.4,
+        angle: -0.25,
+        velocity: 0,
+      },
+      hub: {
+        id: 'hub',
+        label: 'Central Compass Hub',
+        innerRatio: 0,
+        outerRatio: 0.2,
+        angle: 0,
+        velocity: 0,
+      },
+    },
+    order: ['hub', 'inner', 'middle', 'outer'],
+    hoveredLayerId: null,
+    selectedLayerId: 'middle',
+    draggingLayerId: null,
+    lastPointerAngle: 0,
+    dragTotalAngle: 0,
+    hubTargetAngle: 0,
+
+    reset() {
+      this.layers.outer.angle = 0;
+      this.layers.outer.velocity = 0;
+      this.layers.middle.angle = 0.35;
+      this.layers.middle.velocity = 0;
+      this.layers.inner.angle = -0.25;
+      this.layers.inner.velocity = 0;
+      this.layers.hub.angle = 0;
+      this.layers.hub.velocity = 0;
+      this.hubTargetAngle = 0;
+      this.hoveredLayerId = null;
+      this.selectedLayerId = 'middle';
+      this.draggingLayerId = null;
+    },
+
+    hitTest(px, py, cx, cy, radius) {
+      if (radius <= 0) return null;
+      const dist = MathUtils.distance(px, py, cx, cy);
+      const rNorm = dist / radius;
+      if (rNorm > 0.93) return null;
+
+      for (let i = 0; i < this.order.length; i++) {
+        const layer = this.layers[this.order[i]];
+        if (rNorm >= layer.innerRatio && rNorm <= layer.outerRatio) {
+          return layer.id;
+        }
+      }
+      return null;
+    },
+
+    selectNextLayer() {
+      const idx = this.order.indexOf(this.selectedLayerId);
+      const next = this.order[(idx + 1) % this.order.length];
+      this.selectedLayerId = next;
+      return this.layers[next];
+    },
+
+    selectById(id) {
+      if (this.layers[id]) {
+        this.selectedLayerId = id;
+        return this.layers[id];
+      }
+      return null;
+    },
+
+    beginDrag(px, py, cx, cy, radius) {
+      const hitId = this.hitTest(px, py, cx, cy, radius);
+      if (!hitId) return null;
+
+      this.selectedLayerId = hitId;
+      this.draggingLayerId = hitId;
+      this.lastPointerAngle = Math.atan2(py - cy, px - cx);
+      this.dragTotalAngle = 0;
+      this.layers[hitId].velocity = 0;
+      return this.layers[hitId];
+    },
+
+    updateDrag(px, py, cx, cy, dt) {
+      if (!this.draggingLayerId) return;
+      const layer = this.layers[this.draggingLayerId];
+      if (!layer) return;
+
+      const currentAngle = Math.atan2(py - cy, px - cx);
+      const delta = MathUtils.wrapAngleDelta(currentAngle - this.lastPointerAngle);
+      this.lastPointerAngle = currentAngle;
+      this.dragTotalAngle += Math.abs(delta);
+
+      if (this.draggingLayerId === 'hub') {
+        layer.angle = MathUtils.normalizeAngle(layer.angle + delta);
+        this.hubTargetAngle = layer.angle;
+      } else {
+        layer.angle = MathUtils.normalizeAngle(layer.angle + delta);
+        if (dt > 0) {
+          layer.velocity = MathUtils.clamp(delta / dt, -10, 10);
+        }
+      }
+    },
+
+    endDrag() {
+      if (!this.draggingLayerId) return { clickedHub: false };
+      const wasHubClick = this.draggingLayerId === 'hub' && this.dragTotalAngle < 0.08;
+      if (wasHubClick) {
+        this.hubTargetAngle = this.layers.hub.angle + Math.PI / 4;
+      }
+      this.draggingLayerId = null;
+      return { clickedHub: wasHubClick };
+    },
+
+    nudgeSelected(deltaAngle) {
+      const layer = this.layers[this.selectedLayerId];
+      if (!layer) return;
+      layer.angle = MathUtils.normalizeAngle(layer.angle + deltaAngle);
+      if (layer.id === 'hub') {
+        this.hubTargetAngle = layer.angle;
+      }
+    },
+
+    update(dt, isActive) {
+      if (!isActive) return;
+
+      // Apply smooth rotational inertia damping to rings
+      const damping = Math.exp(-5.5 * dt);
+      for (let i = 0; i < this.order.length; i++) {
+        const id = this.order[i];
+        const layer = this.layers[id];
+        if (id === 'hub') {
+          if (this.draggingLayerId !== 'hub') {
+            layer.angle = MathUtils.lerp(layer.angle, this.hubTargetAngle, Math.min(1, dt * 8));
+          }
+          continue;
+        }
+        if (this.draggingLayerId !== id && Math.abs(layer.velocity) > 0.002) {
+          layer.angle = MathUtils.normalizeAngle(layer.angle + layer.velocity * dt);
+          layer.velocity *= damping;
+        } else if (this.draggingLayerId !== id) {
+          layer.velocity = 0;
+        }
+      }
+    },
+  };
+
+  /* =========================================================================
+     10. Phase 2–4: Centered 2D Parchment Game Board & Interactive Star Wheel
+         (Input, Update, and Rendering cleanly separated)
      ========================================================================= */
   const GameBoardScene = PhaseRegistry.register({
-    id: 'phase-2-game-board',
+    id: 'phase-4-star-wheel-board',
     hoveringPuzzleArea: false,
-    ringRotation: 0,
-    innerRotation: 0,
     pulseWave: 0,
     inspectFlash: 0,
+    lastDragTime: 0,
 
     init(game) {
       this.resetBoardState(game.state);
     },
 
     resetBoardState(state) {
-      this.ringRotation = 0;
-      this.innerRotation = 0;
+      StarWheel.reset();
       this.pulseWave = 0;
       this.inspectFlash = 0;
       if (state && state.session) {
@@ -1387,10 +2028,29 @@
       this.inspectFlash = 1;
     },
 
+    syncWheelCursor(viewport, state) {
+      if (!viewport.canvas) return;
+      if (state.mode !== GAME_STATES.ACTIVE) {
+        viewport.canvas.style.cursor = 'default';
+        return;
+      }
+      if (StarWheel.draggingLayerId) {
+        viewport.canvas.style.cursor = 'grabbing';
+      } else if (StarWheel.hoveredLayerId === 'hub') {
+        viewport.canvas.style.cursor = 'pointer';
+      } else if (StarWheel.hoveredLayerId) {
+        viewport.canvas.style.cursor = 'grab';
+      } else {
+        viewport.canvas.style.cursor = 'default';
+      }
+    },
+
     /* --- Input Handling --- */
     onInput(action, state, viewport) {
       if (state.mode !== GAME_STATES.ACTIVE && state.mode !== GAME_STATES.PAUSED) {
         this.hoveringPuzzleArea = false;
+        StarWheel.hoveredLayerId = null;
+        this.syncWheelCursor(viewport, state);
         return;
       }
 
@@ -1399,18 +2059,79 @@
       if (action.type === 'pointermove') {
         const dist = MathUtils.distance(action.pointer.x, action.pointer.y, cx, cy);
         this.hoveringPuzzleArea = dist <= puzzleRadius;
-      }
 
-      if (action.type === 'pointerdown' && state.mode === GAME_STATES.ACTIVE) {
-        const dist = MathUtils.distance(action.pointer.x, action.pointer.y, cx, cy);
-        if (dist <= puzzleRadius) {
-          this.triggerInspectPulse();
+        if (state.mode === GAME_STATES.ACTIVE) {
+          const now = performance.now();
+          const dragDt = this.lastDragTime ? Math.max(0.004, (now - this.lastDragTime) / 1000) : 0.016;
+          this.lastDragTime = now;
+
+          if (StarWheel.draggingLayerId) {
+            StarWheel.updateDrag(action.pointer.x, action.pointer.y, cx, cy, dragDt);
+          } else {
+            StarWheel.hoveredLayerId = StarWheel.hitTest(
+              action.pointer.x,
+              action.pointer.y,
+              cx,
+              cy,
+              puzzleRadius
+            );
+          }
+          this.syncWheelCursor(viewport, state);
         }
       }
 
-      if (action.type === 'keydown' && action.code === 'KeyR') {
-        this.resetBoardState(state);
-        HudController.sync(state);
+      if (action.type === 'pointerdown' && state.mode === GAME_STATES.ACTIVE) {
+        this.lastDragTime = performance.now();
+        const selected = StarWheel.beginDrag(
+          action.pointer.x,
+          action.pointer.y,
+          cx,
+          cy,
+          puzzleRadius
+        );
+        if (selected) {
+          GameApp.setStatusText(selected.label);
+          this.inspectFlash = 0.65;
+          this.syncWheelCursor(viewport, state);
+        }
+      }
+
+      if (action.type === 'pointerup') {
+        const { clickedHub } = StarWheel.endDrag();
+        if (clickedHub) {
+          this.triggerInspectPulse();
+          const next = StarWheel.selectNextLayer();
+          GameApp.setStatusText(`Hub Turned · ${next.label}`);
+        }
+        this.syncWheelCursor(viewport, state);
+      }
+
+      if (action.type === 'keydown') {
+        if (action.code === 'KeyR') {
+          this.resetBoardState(state);
+          GameApp.setStatusText('Chart Active');
+          HudController.sync(state);
+        } else if (state.mode === GAME_STATES.ACTIVE) {
+          if (action.code === 'ArrowLeft') {
+            action.event.preventDefault();
+            StarWheel.nudgeSelected(-0.12);
+          } else if (action.code === 'ArrowRight') {
+            action.event.preventDefault();
+            StarWheel.nudgeSelected(0.12);
+          } else if (action.code === 'Digit1') {
+            const l = StarWheel.selectById('outer');
+            if (l) GameApp.setStatusText(l.label);
+          } else if (action.code === 'Digit2') {
+            const l = StarWheel.selectById('middle');
+            if (l) GameApp.setStatusText(l.label);
+          } else if (action.code === 'Digit3') {
+            const l = StarWheel.selectById('inner');
+            if (l) GameApp.setStatusText(l.label);
+          } else if (action.code === 'Digit4') {
+            const l = StarWheel.selectById('hub');
+            if (l) GameApp.setStatusText(l.label);
+          }
+        }
       }
     },
 
@@ -1420,13 +2141,7 @@
 
       if (state.mode === GAME_STATES.ACTIVE) {
         state.session.elapsedSeconds += dt;
-
-        const settings = state.settings || DEFAULT_SETTINGS;
-        const motionFactor =
-          settings.motion === 'still' ? 0 : settings.motion === 'serene' ? 0.45 : 1;
-
-        this.ringRotation = (this.ringRotation + 0.045 * motionFactor * dt) % MathUtils.TAU;
-        this.innerRotation = (this.innerRotation - 0.065 * motionFactor * dt) % MathUtils.TAU;
+        StarWheel.update(dt, true);
       }
 
       if (this.pulseWave > 0) {
@@ -1462,15 +2177,14 @@
       // 3. Centered main puzzle area inside the board
       this.renderPuzzleArea(ctx, board, state);
 
-      // 4. Active pointer reticle
-      if (state.mode === GAME_STATES.ACTIVE && InputManager.pointer.active) {
-        DrawUtils.drawReticle(
-          ctx,
-          InputManager.pointer.x,
-          InputManager.pointer.y,
-          this.hoveringPuzzleArea ? 16 : 12,
-          this.hoveringPuzzleArea ? 0.85 : 0.45
-        );
+      // 4. Subtle reticle outside the interactive star wheel
+      if (
+        state.mode === GAME_STATES.ACTIVE &&
+        InputManager.pointer.active &&
+        !StarWheel.hoveredLayerId &&
+        !StarWheel.draggingLayerId
+      ) {
+        DrawUtils.drawReticle(ctx, InputManager.pointer.x, InputManager.pointer.y, 11, 0.42);
       }
 
       // 5. Paused state veil over the board
@@ -1539,7 +2253,7 @@
       ManuscriptDecor.renderBoardLayers(ctx, board);
     },
 
-    renderPuzzleArea(ctx, board, state) {
+    renderPuzzleArea(ctx, board) {
       const { cx, cy, puzzleRadius } = board;
       if (puzzleRadius <= 20) return;
 
@@ -1551,13 +2265,13 @@
       });
       this.renderCardinalCompassLabels(ctx, cx, cy, puzzleRadius * 1.07);
 
-      // Subtle hover / inspect illumination around the main puzzle area
+      // Subtle hover / inspect illumination around the centered star wheel
       if (this.hoveringPuzzleArea || this.inspectFlash > 0) {
-        const glowAlpha = Math.max(this.hoveringPuzzleArea ? 0.16 : 0, this.inspectFlash * 0.32);
+        const glowAlpha = Math.max(this.hoveringPuzzleArea ? 0.14 : 0, this.inspectFlash * 0.28);
         const hoverGlow = ctx.createRadialGradient(
           cx,
           cy,
-          puzzleRadius * 0.65,
+          puzzleRadius * 0.68,
           cx,
           cy,
           puzzleRadius * 1.18
@@ -1567,118 +2281,8 @@
         DrawUtils.drawCircle(ctx, cx, cy, puzzleRadius * 1.18, { fill: hoverGlow });
       }
 
-      // Outer brass bezel framing the puzzle well (with soft inset drop shadow)
-      ctx.save();
-      ctx.shadowColor = 'rgba(36, 27, 20, 0.38)';
-      ctx.shadowBlur = 16;
-      ctx.shadowOffsetY = 5;
-      DrawUtils.drawCircle(ctx, cx, cy, puzzleRadius, {
-        fill: PALETTE.navyDeep,
-      });
-      ctx.restore();
-
-      const bezelGrad = ctx.createLinearGradient(
-        cx - puzzleRadius,
-        cy - puzzleRadius,
-        cx + puzzleRadius,
-        cy + puzzleRadius
-      );
-      bezelGrad.addColorStop(0, PALETTE.goldBright);
-      bezelGrad.addColorStop(0.5, PALETTE.gold);
-      bezelGrad.addColorStop(1, PALETTE.goldAntique);
-
-      DrawUtils.drawCircle(ctx, cx, cy, puzzleRadius, {
-        stroke: bezelGrad,
-        lineWidth: 3.2,
-      });
-
-      // Recessed dark-navy celestial puzzle well
-      const wellR = puzzleRadius * 0.91;
-      const wellGrad = ctx.createRadialGradient(cx, cy, wellR * 0.1, cx, cy, wellR);
-      wellGrad.addColorStop(0, PALETTE.navySurface);
-      wellGrad.addColorStop(0.65, PALETTE.navyMid);
-      wellGrad.addColorStop(1, PALETTE.navyDeep);
-      DrawUtils.drawCircle(ctx, cx, cy, wellR, {
-        fill: wellGrad,
-        stroke: 'rgba(212, 175, 55, 0.45)',
-        lineWidth: 1.2,
-      });
-
-      // Concentric guide tracks (scaffold for future rotating ring mechanics)
-      DrawUtils.drawCircle(ctx, cx, cy, wellR * 0.78, {
-        stroke: 'rgba(250, 246, 237, 0.16)',
-        lineWidth: 1,
-        dash: [4, 6],
-      });
-      DrawUtils.drawCircle(ctx, cx, cy, wellR * 0.54, {
-        stroke: 'rgba(212, 175, 55, 0.35)',
-        lineWidth: 1.2,
-      });
-      DrawUtils.drawCircle(ctx, cx, cy, wellR * 0.3, {
-        stroke: 'rgba(250, 246, 237, 0.22)',
-        lineWidth: 1,
-      });
-
-      // Degree calibration ticks on outer & middle puzzle tracks
-      DrawUtils.drawRingTicks(ctx, cx, cy, wellR * 0.98, 72, puzzleRadius * 0.035, {
-        stroke: PALETTE.gold,
-        lineWidth: 1,
-        majorEvery: 6,
-        majorLength: puzzleRadius * 0.068,
-        rotation: this.ringRotation,
-      });
-
-      DrawUtils.drawRingTicks(ctx, cx, cy, wellR * 0.54, 24, puzzleRadius * 0.025, {
-        stroke: PALETTE.ivoryMuted,
-        lineWidth: 1,
-        majorEvery: 3,
-        majorLength: puzzleRadius * 0.045,
-        rotation: this.innerRotation,
-      });
-
-      // Three placeholder alignment seal sockets (matching HUD 0 / 3 progress)
-      const sealCount = state.session ? state.session.totalSteps : 3;
-      for (let i = 0; i < sealCount; i++) {
-        const angle = (i / sealCount) * MathUtils.TAU - Math.PI / 2 + this.ringRotation * 0.5;
-        const pos = MathUtils.polarToCartesian(cx, cy, wellR * 0.78, angle);
-        DrawUtils.drawCircle(ctx, pos.x, pos.y, Math.max(6, puzzleRadius * 0.058), {
-          fill: PALETTE.navyDeep,
-          stroke: PALETTE.gold,
-          lineWidth: 1.4,
-        });
-        DrawUtils.drawCircle(ctx, pos.x, pos.y, Math.max(2, puzzleRadius * 0.018), {
-          fill: PALETTE.ivoryMuted,
-        });
-      }
-
-      // Click inspection ripple animation
-      if (this.pulseWave > 0) {
-        const progress = 1 - this.pulseWave;
-        const rippleR = MathUtils.lerp(wellR * 0.16, wellR * 0.95, progress);
-        ctx.save();
-        ctx.globalAlpha = this.pulseWave * 0.75;
-        DrawUtils.drawCircle(ctx, cx, cy, rippleR, {
-          stroke: PALETTE.goldBright,
-          lineWidth: 2,
-        });
-        ctx.restore();
-      }
-
-      // Central compass hub
-      DrawUtils.drawCompassRose(
-        ctx,
-        cx,
-        cy,
-        puzzleRadius * 0.21,
-        puzzleRadius * 0.072,
-        8,
-        this.innerRotation * 0.5
-      );
-      DrawUtils.drawCircle(ctx, cx, cy, Math.max(4, puzzleRadius * 0.036), {
-        fill: PALETTE.ivory,
-        stroke: PALETTE.navyDeep,
-        lineWidth: 1.5,
-      });
+      // Render the centered multi-layer interactive star wheel
+      StarWheelRenderer.render(ctx, cx, cy, puzzleRadius, StarWheel, this.pulseWave);
     },
 
     renderCardinalCompassLabels(ctx, cx, cy, ringR) {
@@ -2061,6 +2665,12 @@
         this.dom.shell.dataset.state = nextMode;
       }
 
+      if (nextMode !== GAME_STATES.ACTIVE) {
+        StarWheel.draggingLayerId = null;
+        StarWheel.hoveredLayerId = null;
+        GameBoardScene.syncWheelCursor(Viewport, this.state);
+      }
+
       if (
         nextMode === GAME_STATES.ACTIVE &&
         document.activeElement instanceof HTMLElement &&
@@ -2124,6 +2734,8 @@
     DrawUtils,
     ParchmentTexture,
     ManuscriptDecor,
+    StarWheelRenderer,
+    StarWheel,
     AssetRegistry,
     PhaseRegistry,
     Viewport,
