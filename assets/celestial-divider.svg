@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 28" width="320" height="28" fill="none">
+  <defs>
+    <linearGradient id="divGold" x1="0%" y1="50%" x2="100%" y2="50%">
+      <stop offset="0%" stop-color="#d4af37" stop-opacity="0" />
+      <stop offset="28%" stop-color="#d4af37" stop-opacity="0.85" />
+      <stop offset="50%" stop-color="#f0d06b" stop-opacity="1" />
+      <stop offset="72%" stop-color="#d4af37" stop-opacity="0.85" />
+      <stop offset="100%" stop-color="#d4af37" stop-opacity="0" />
+    </linearGradient>
+  </defs>
+  <line x1="8" y1="14" x2="128" y2="14" stroke="url(#divGold)" stroke-width="1.2" />
+  <line x1="192" y1="14" x2="312" y2="14" stroke="url(#divGold)" stroke-width="1.2" />
+  <circle cx="136" cy="14" r="2" fill="#d4af37" opacity="0.85" />
+  <circle cx="184" cy="14" r="2" fill="#d4af37" opacity="0.85" />
+  <path d="M148 14 C151 9, 154 9, 155 14 C154 19, 151 19, 148 14 Z" stroke="#d4af37" stroke-width="1.1" fill="none" />
+  <path d="M172 14 C169 9, 166 9, 165 14 C166 19, 169 19, 172 14 Z" stroke="#d4af37" stroke-width="1.1" fill="none" />
+  <polygon points="160,3 162.4,11.6 171,14 162.4,16.4 160,25 157.6,16.4 149,14 157.6,11.6" fill="#f0d06b" />
+  <circle cx="160" cy="14" r="2.2" fill="#0b132b" stroke="#faf6ed" stroke-width="0.9" />
+</svg>

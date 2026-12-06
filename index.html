@@ -10,48 +10,305 @@
 </head>
 <body>
   <div id="game-shell" class="game-shell" data-state="boot">
+    <!-- Full-screen animated cosmos, particles & central astrolabe canvas -->
     <canvas
       id="game-canvas"
       class="game-canvas"
-      aria-label="Parchment Planisphere interactive game canvas"
+      aria-label="Parchment Planisphere celestial canvas"
     ></canvas>
 
-    <!-- Minimal HUD & Initialization Shell (ready for phase expansion) -->
-    <header class="hud-top" aria-label="Game header">
-      <div class="brand-badge">
+    <!-- Subtle top observatory chrome (visible during gameplay / active preview) -->
+    <header class="hud-top" aria-label="Observatory status bar">
+      <button
+        type="button"
+        id="btn-back-menu"
+        class="brand-badge brand-badge--interactive"
+        aria-label="Return to main menu"
+        title="Return to Main Menu (Esc)"
+      >
         <img
           src="assets/planisphere-emblem.svg"
           alt=""
           class="brand-emblem"
-          width="24"
-          height="24"
+          width="22"
+          height="22"
         />
         <span class="brand-title">Parchment Planisphere</span>
-      </div>
+      </button>
+
       <div class="status-pill" id="status-pill" role="status" aria-live="polite">
         <span class="status-dot" aria-hidden="true"></span>
-        <span id="status-text">Initializing…</span>
+        <span id="status-text">Aligning Spheres…</span>
       </div>
     </header>
 
-    <main class="hud-overlay" id="title-overlay">
-      <section class="parchment-card" aria-labelledby="overlay-heading">
-        <p class="eyebrow">Celestial Action-Puzzle</p>
-        <h1 id="overlay-heading" class="card-title">Parchment Planisphere</h1>
-        <p class="card-subtitle">
-          Align the brass horizon rings and chart the ancient stars.
-        </p>
-        <div class="card-actions">
-          <button type="button" id="btn-start" class="btn-primary">
-            Enter Observatory
-          </button>
+    <!-- =====================================================================
+         MAIN MENU INTERFACE
+         Balanced layout: Title Crest -> Open Astrolabe Stage -> Menu Deck
+         ===================================================================== -->
+    <main class="menu-overlay" id="title-overlay" aria-label="Main Menu">
+      <!-- Top Title Crest -->
+      <section class="title-crest" aria-labelledby="menu-heading">
+        <div class="eyebrow-row" aria-hidden="true">
+          <span class="eyebrow-rule"></span>
+          <span class="eyebrow-diamond"></span>
+          <span class="eyebrow-text">Celestial Action-Puzzle</span>
+          <span class="eyebrow-diamond"></span>
+          <span class="eyebrow-rule"></span>
         </div>
-        <p class="card-meta" id="phase-meta">Foundation Build &middot; Canvas Ready</p>
+
+        <h1 id="menu-heading" class="game-title">
+          <span class="title-word">Parchment</span>
+          <span class="title-word title-word--accent">Planisphere</span>
+        </h1>
+
+        <img
+          src="assets/celestial-divider.svg"
+          alt=""
+          class="title-divider"
+          width="280"
+          height="24"
+        />
+
+        <p class="game-tagline">
+          Turn the antique brass heavens and chart the forgotten constellations.
+        </p>
       </section>
+
+      <!-- Open Central Stage: Canvas Astrolabe centers cleanly inside this box -->
+      <div class="astrolabe-stage" id="astrolabe-stage" aria-hidden="true">
+        <div class="stage-ring-glow"></div>
+      </div>
+
+      <!-- Lower Menu Action Deck -->
+      <nav class="menu-deck" aria-label="Primary navigation">
+        <div class="menu-deck-backdrop">
+          <button type="button" id="btn-play" class="menu-btn menu-btn--primary">
+            <span class="btn-sheen" aria-hidden="true"></span>
+            <svg class="btn-icon btn-icon--compass" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="1.3" opacity="0.65" />
+              <polygon points="12,3 14.2,9.8 21,12 14.2,14.2 12,21 9.8,14.2 3,12 9.8,9.8" fill="currentColor" />
+              <circle cx="12" cy="12" r="1.8" fill="#0b132b" />
+            </svg>
+            <span class="btn-label">Play Game</span>
+          </button>
+
+          <div class="menu-secondary-row">
+            <button type="button" id="btn-howto" class="menu-btn menu-btn--secondary" data-modal-target="howto">
+              <span class="btn-sheen" aria-hidden="true"></span>
+              <svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 4.5C5 3.67 5.67 3 6.5 3H17.5C18.33 3 19 3.67 19 4.5V19.5C19 20.33 18.33 21 17.5 21H6.5C5.67 21 5 20.33 5 19.5V4.5Z" fill="none" stroke="currentColor" stroke-width="1.4" />
+                <circle cx="9.5" cy="9" r="1.1" fill="currentColor" />
+                <circle cx="14.5" cy="11.5" r="1.1" fill="currentColor" />
+                <circle cx="11" cy="15.5" r="1.1" fill="currentColor" />
+                <path d="M9.5 9L14.5 11.5L11 15.5" fill="none" stroke="currentColor" stroke-width="1.1" opacity="0.85" />
+              </svg>
+              <span class="btn-label">How to Play</span>
+            </button>
+
+            <button type="button" id="btn-settings" class="menu-btn menu-btn--secondary" data-modal-target="settings">
+              <span class="btn-sheen" aria-hidden="true"></span>
+              <svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="3.4" fill="none" stroke="currentColor" stroke-width="1.4" />
+                <circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-dasharray="2.5 2.5" />
+                <path d="M12 2V5M12 19V22M2 12H5M19 12H22" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+              </svg>
+              <span class="btn-label">Settings</span>
+            </button>
+
+            <button type="button" id="btn-credits" class="menu-btn menu-btn--secondary" data-modal-target="credits">
+              <span class="btn-sheen" aria-hidden="true"></span>
+              <svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 3L14.2 8.2L19.8 8.7L15.5 12.4L16.8 18L12 15L7.2 18L8.5 12.4L4.2 8.7L9.8 8.2L12 3Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" />
+                <circle cx="12" cy="11.6" r="1.5" fill="currentColor" />
+              </svg>
+              <span class="btn-label">Credits</span>
+            </button>
+          </div>
+        </div>
+      </nav>
     </main>
 
-    <footer class="hud-bottom" aria-label="Controls hint">
-      <span id="hint-text">Click or press Space to toggle focus &middot; Resize window freely</span>
+    <!-- =====================================================================
+         ANTIQUE PARCHMENT FOLIO MODALS (How to Play, Settings, Credits)
+         ===================================================================== -->
+    <div class="modal-backdrop" id="modal-backdrop" hidden aria-hidden="true">
+      <!-- How to Play Folio -->
+      <section
+        class="folio-modal"
+        id="modal-howto"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="howto-title"
+        hidden
+      >
+        <div class="folio-corner folio-corner--tl" aria-hidden="true"></div>
+        <div class="folio-corner folio-corner--tr" aria-hidden="true"></div>
+        <div class="folio-corner folio-corner--bl" aria-hidden="true"></div>
+        <div class="folio-corner folio-corner--br" aria-hidden="true"></div>
+
+        <header class="folio-header">
+          <p class="folio-kicker">Astronomer's Primer</p>
+          <h2 id="howto-title" class="folio-title">How to Play</h2>
+        </header>
+
+        <div class="folio-body">
+          <div class="primer-step">
+            <span class="primer-numeral">I</span>
+            <div>
+              <h3>Rotate the Concentric Rings</h3>
+              <p>Spin the parchment star-wheel and brass ecliptic arcs to bring scattered celestial nodes into harmonic alignment.</p>
+            </div>
+          </div>
+          <div class="primer-step">
+            <span class="primer-numeral">II</span>
+            <div>
+              <h3>Link Ancient Constellations</h3>
+              <p>Match luminous stars to their engraved brass pointers before the lunar tide shifts the horizon.</p>
+            </div>
+          </div>
+          <div class="primer-step">
+            <span class="primer-numeral">III</span>
+            <div>
+              <h3>Master Timing &amp; Precision</h3>
+              <p>Chain rapid alignments to awaken dormant astrolabe seals and unlock higher celestial charts.</p>
+            </div>
+          </div>
+        </div>
+
+        <footer class="folio-footer">
+          <button type="button" class="folio-close-btn" data-close-modal>
+            Return to Observatory
+          </button>
+        </footer>
+      </section>
+
+      <!-- Settings Folio -->
+      <section
+        class="folio-modal"
+        id="modal-settings"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="settings-title"
+        hidden
+      >
+        <div class="folio-corner folio-corner--tl" aria-hidden="true"></div>
+        <div class="folio-corner folio-corner--tr" aria-hidden="true"></div>
+        <div class="folio-corner folio-corner--bl" aria-hidden="true"></div>
+        <div class="folio-corner folio-corner--br" aria-hidden="true"></div>
+
+        <header class="folio-header">
+          <p class="folio-kicker">Brass &amp; Resonance</p>
+          <h2 id="settings-title" class="folio-title">Settings</h2>
+        </header>
+
+        <div class="folio-body settings-list">
+          <label class="setting-row" for="setting-particles">
+            <span class="setting-info">
+              <strong>Golden Dust Motes</strong>
+              <small>Floating luminous particles in the observatory</small>
+            </span>
+            <select id="setting-particles" class="folio-select">
+              <option value="high">Abundant</option>
+              <option value="low">Subtle</option>
+              <option value="off">Off</option>
+            </select>
+          </label>
+
+          <label class="setting-row" for="setting-motion">
+            <span class="setting-info">
+              <strong>Astrolabe Motion</strong>
+              <small>Rotation pace of the celestial rings</small>
+            </span>
+            <select id="setting-motion" class="folio-select">
+              <option value="normal">Clockwork</option>
+              <option value="serene">Serene</option>
+              <option value="still">Still</option>
+            </select>
+          </label>
+
+          <label class="setting-row" for="setting-stars">
+            <span class="setting-info">
+              <strong>Starfield Twinkle</strong>
+              <small>Ambient starlight shimmer intensity</small>
+            </span>
+            <select id="setting-stars" class="folio-select">
+              <option value="rich">Radiant</option>
+              <option value="soft">Gentle</option>
+            </select>
+          </label>
+
+          <label class="setting-row" for="setting-audio">
+            <span class="setting-info">
+              <strong>Observatory Chimes</strong>
+              <small>Master audio volume (upcoming phase)</small>
+            </span>
+            <input
+              id="setting-audio"
+              class="folio-range"
+              type="range"
+              min="0"
+              max="100"
+              value="75"
+            />
+          </label>
+        </div>
+
+        <footer class="folio-footer">
+          <button type="button" class="folio-close-btn" data-close-modal>
+            Save &amp; Return
+          </button>
+        </footer>
+      </section>
+
+      <!-- Credits Folio -->
+      <section
+        class="folio-modal"
+        id="modal-credits"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="credits-title"
+        hidden
+      >
+        <div class="folio-corner folio-corner--tl" aria-hidden="true"></div>
+        <div class="folio-corner folio-corner--tr" aria-hidden="true"></div>
+        <div class="folio-corner folio-corner--bl" aria-hidden="true"></div>
+        <div class="folio-corner folio-corner--br" aria-hidden="true"></div>
+
+        <header class="folio-header">
+          <p class="folio-kicker">Cartographers &amp; Guild</p>
+          <h2 id="credits-title" class="folio-title">Credits</h2>
+        </header>
+
+        <div class="folio-body credits-body">
+          <div class="credit-entry">
+            <span class="credit-role">Game Design &amp; Direction</span>
+            <span class="credit-name">Chronicle Planisphere Studio</span>
+          </div>
+          <div class="credit-entry">
+            <span class="credit-role">Celestial Rendering &amp; Engine</span>
+            <span class="credit-name">HTML5 Canvas &amp; Vanilla JavaScript</span>
+          </div>
+          <div class="credit-entry">
+            <span class="credit-role">Aesthetic Inspiration</span>
+            <span class="credit-name">Antique Brass Astrolabes &amp; Renaissance Star Atlases</span>
+          </div>
+          <p class="credits-colophon">
+            Crafted with dark navy skies, hand-tuned parchment, and gilded geometry.
+          </p>
+        </div>
+
+        <footer class="folio-footer">
+          <button type="button" class="folio-close-btn" data-close-modal>
+            Close Folio
+          </button>
+        </footer>
+      </section>
+    </div>
+
+    <!-- Subtle footer hint -->
+    <footer class="hud-bottom" aria-label="Observatory notes">
+      <span id="hint-text">Main Menu &middot; Move cursor to inspect the star-wheel</span>
     </footer>
   </div>
 

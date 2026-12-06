@@ -1,39 +1,41 @@
 /**
- * Parchment Planisphere — Core Engine & Initialization Foundation
+ * Parchment Planisphere — Core Engine & Celestial Main Menu
  * ---------------------------------------------------------------------------
- * Architecture designed for incremental growth across 20 development phases.
- * Uses vanilla JavaScript organized into cohesive namespaces and reusable
- * helpers with a phase-module registry for decoupled feature additions.
+ * Phase 0 (Foundation) + Phase 1 (Main Menu UI & Celestial Observatory)
+ * Organized cleanly with reusable utilities and PhaseRegistry lifecycle hooks.
  */
 
 (function (global) {
   'use strict';
 
   /* =========================================================================
-     1. Palette & Engine Configuration
+     1. Palette, Constants & User Settings Defaults
      ========================================================================= */
   const PALETTE = Object.freeze({
     navyDeep: '#0b132b',
     navyMid: '#131e3d',
     navySurface: '#1c2541',
-    parchmentLight: '#e8dcc4',
-    parchmentMid: '#d8c5a0',
-    parchmentEdge: '#b89f72',
+    parchmentLight: '#efe4ce',
+    parchmentMid: '#dcc9a3',
+    parchmentEdge: '#b99e6e',
     ivory: '#faf6ed',
-    ivoryMuted: '#e5dec9',
+    ivoryMuted: '#e6dec8',
     gold: '#d4af37',
-    goldBright: '#f0d06b',
-    goldAntique: '#9e7b1f',
-    ink: '#241c14',
+    goldBright: '#f2d479',
+    goldAntique: '#9a761c',
+    goldDeep: '#6c5112',
+    ink: '#241b13',
   });
 
   const CONFIG = Object.freeze({
     title: 'Parchment Planisphere',
-    phaseLabel: 'Phase 0 — Foundation',
-    maxDeltaSeconds: 0.05, // Clamp dt to prevent spiral on tab switch
+    phaseLabel: 'Phase 1 — Main Menu',
+    maxDeltaSeconds: 0.05,
     maxDpr: 2,
-    ambientStarCount: 72,
-    baseRingRotationSpeed: 0.08, // Radians per second
+    ambientStarCount: 96,
+    maxGoldenParticles: 42,
+    baseRingRotationSpeed: 0.075,
+    storageKey: 'parchment_planisphere_settings_v1',
   });
 
   const GAME_STATES = Object.freeze({
@@ -41,6 +43,18 @@
     TITLE: 'title',
     ACTIVE: 'active',
     PAUSED: 'paused',
+  });
+
+  const ROMAN_NUMERALS = Object.freeze([
+    'XII', 'I', 'II', 'III', 'IV', 'V',
+    'VI', 'VII', 'VIII', 'IX', 'X', 'XI',
+  ]);
+
+  const DEFAULT_SETTINGS = Object.freeze({
+    particles: 'high', // 'high' | 'low' | 'off'
+    motion: 'normal',  // 'normal' | 'serene' | 'still'
+    stars: 'rich',     // 'rich' | 'soft'
+    audioVolume: 75,
   });
 
   /* =========================================================================
@@ -68,13 +82,6 @@
       };
     },
 
-    distance(x1, y1, x2, y2) {
-      return Math.hypot(x2 - x1, y2 - y1);
-    },
-
-    /**
-     * Deterministic pseudo-random helper for repeatable ambient visuals.
-     */
     seededRandom(seed) {
       const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
       return x - Math.floor(x);
@@ -82,20 +89,20 @@
   };
 
   /* =========================================================================
-     3. Reusable Canvas Drawing Primitives
+     3. Reusable Canvas Primitives & Procedural Parchment Texture
      ========================================================================= */
   const DrawUtils = {
     drawRadialBackdrop(ctx, width, height, cx, cy, outerRadius) {
       const gradient = ctx.createRadialGradient(
         cx,
         cy,
-        outerRadius * 0.1,
+        Math.max(12, outerRadius * 0.12),
         cx,
         cy,
-        Math.max(width, height) * 0.78
+        Math.max(width, height) * 0.8
       );
       gradient.addColorStop(0, PALETTE.navySurface);
-      gradient.addColorStop(0.55, PALETTE.navyMid);
+      gradient.addColorStop(0.52, PALETTE.navyMid);
       gradient.addColorStop(1, PALETTE.navyDeep);
 
       ctx.fillStyle = gradient;
@@ -103,6 +110,7 @@
     },
 
     drawCircle(ctx, x, y, radius, options = {}) {
+      if (radius <= 0) return;
       ctx.save();
       ctx.beginPath();
       ctx.arc(x, y, radius, 0, MathUtils.TAU);
@@ -143,7 +151,26 @@
         ctx.lineTo(p2.x, p2.y);
         ctx.stroke();
       }
+      ctx.restore();
+    },
 
+    drawStarSparkle(ctx, x, y, radius, alpha, color = PALETTE.ivory) {
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      ctx.lineWidth = 1;
+
+      ctx.beginPath();
+      ctx.moveTo(x - radius * 2.2, y);
+      ctx.lineTo(x + radius * 2.2, y);
+      ctx.moveTo(x, y - radius * 2.2);
+      ctx.lineTo(x, y + radius * 2.2);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(x, y, radius * 0.72, 0, MathUtils.TAU);
+      ctx.fill();
       ctx.restore();
     },
 
@@ -152,25 +179,45 @@
       ctx.translate(cx, cy);
       ctx.rotate(rotation);
 
+      // Alternating dark/light facets for engraved gold relief
+      const total = points * 2;
+      for (let i = 0; i < points; i++) {
+        const tipAngle = (i / points) * MathUtils.TAU - Math.PI / 2;
+        const leftAngle = ((i * 2 - 1) / total) * MathUtils.TAU - Math.PI / 2;
+        const rightAngle = ((i * 2 + 1) / total) * MathUtils.TAU - Math.PI / 2;
+
+        // Left bright facet
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(Math.cos(leftAngle) * innerR, Math.sin(leftAngle) * innerR);
+        ctx.lineTo(Math.cos(tipAngle) * outerR, Math.sin(tipAngle) * outerR);
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(242, 212, 121, 0.78)';
+        ctx.fill();
+
+        // Right antique gold facet
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(Math.cos(tipAngle) * outerR, Math.sin(tipAngle) * outerR);
+        ctx.lineTo(Math.cos(rightAngle) * innerR, Math.sin(rightAngle) * innerR);
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(154, 118, 28, 0.72)';
+        ctx.fill();
+      }
+
+      // Outer outline
       ctx.beginPath();
-      const totalVertices = points * 2;
-      for (let i = 0; i < totalVertices; i++) {
+      for (let i = 0; i < total; i++) {
         const r = i % 2 === 0 ? outerR : innerR;
-        const angle = (i / totalVertices) * MathUtils.TAU - Math.PI / 2;
-        const x = Math.cos(angle) * r;
-        const y = Math.sin(angle) * r;
-        if (i === 0) {
-          ctx.moveTo(x, y);
-        } else {
-          ctx.lineTo(x, y);
-        }
+        const a = (i / total) * MathUtils.TAU - Math.PI / 2;
+        const px = Math.cos(a) * r;
+        const py = Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
       }
       ctx.closePath();
-
-      ctx.fillStyle = 'rgba(212, 175, 55, 0.22)';
-      ctx.fill();
-      ctx.strokeStyle = PALETTE.gold;
-      ctx.lineWidth = 1.25;
+      ctx.strokeStyle = PALETTE.goldBright;
+      ctx.lineWidth = 1.15;
       ctx.stroke();
 
       ctx.restore();
@@ -189,29 +236,66 @@
     },
   };
 
+  const ParchmentTexture = {
+    pattern: null,
+
+    getPattern(ctx) {
+      if (this.pattern) return this.pattern;
+
+      const size = 220;
+      const offscreen = document.createElement('canvas');
+      offscreen.width = size;
+      offscreen.height = size;
+      const octx = offscreen.getContext('2d');
+
+      octx.fillStyle = PALETTE.parchmentLight;
+      octx.fillRect(0, 0, size, size);
+
+      // Subtle paper fibers and antique speckles
+      for (let i = 0; i < 650; i++) {
+        const x = MathUtils.seededRandom(i * 5 + 1) * size;
+        const y = MathUtils.seededRandom(i * 5 + 2) * size;
+        const w = 1 + MathUtils.seededRandom(i * 5 + 3) * 3.5;
+        const warm = i % 2 === 0;
+        octx.fillStyle = warm
+          ? 'rgba(154, 118, 28, 0.045)'
+          : 'rgba(255, 252, 245, 0.08)';
+        octx.fillRect(x, y, w, 1);
+      }
+
+      // Soft foxing blotches
+      for (let j = 0; j < 18; j++) {
+        const bx = MathUtils.seededRandom(j * 11 + 3) * size;
+        const by = MathUtils.seededRandom(j * 11 + 7) * size;
+        const br = 8 + MathUtils.seededRandom(j * 11 + 9) * 26;
+        const g = octx.createRadialGradient(bx, by, 1, bx, by, br);
+        g.addColorStop(0, 'rgba(185, 158, 110, 0.09)');
+        g.addColorStop(1, 'rgba(185, 158, 110, 0)');
+        octx.fillStyle = g;
+        octx.beginPath();
+        octx.arc(bx, by, br, 0, MathUtils.TAU);
+        octx.fill();
+      }
+
+      this.pattern = ctx.createPattern(offscreen, 'repeat');
+      return this.pattern;
+    },
+  };
+
   /* =========================================================================
-     4. Asset Loader & Phase Registry (Extension Backbone for 20 Phases)
+     4. Asset Loader & Phase Registry
      ========================================================================= */
   const AssetRegistry = {
     cache: new Map(),
 
-    /**
-     * Preloads a list of asset descriptors ({ key, type: 'image'|'json', src }).
-     * Resolves cleanly even if manifest is empty during initial setup.
-     */
     async loadManifest(manifest = []) {
-      const tasks = manifest.map((entry) => this.loadEntry(entry));
-      await Promise.all(tasks);
+      await Promise.all(manifest.map((entry) => this.loadEntry(entry)));
       return this.cache;
     },
 
     loadEntry(entry) {
-      if (!entry || !entry.key || !entry.src) {
-        return Promise.resolve(null);
-      }
-      if (this.cache.has(entry.key)) {
-        return Promise.resolve(this.cache.get(entry.key));
-      }
+      if (!entry || !entry.key || !entry.src) return Promise.resolve(null);
+      if (this.cache.has(entry.key)) return Promise.resolve(this.cache.get(entry.key));
 
       if (entry.type === 'image') {
         return new Promise((resolve) => {
@@ -236,11 +320,6 @@
     },
   };
 
-  /**
-   * PhaseRegistry enables future development phases (1..20) to attach
-   * isolated lifecycle hooks without modifying core engine plumbing.
-   * Hook shape: { id, init?, onResize?, onInput?, update?, render? }
-   */
   const PhaseRegistry = {
     modules: [],
 
@@ -263,20 +342,23 @@
   };
 
   /* =========================================================================
-     5. Responsive HiDPI Viewport Manager
+     5. Responsive HiDPI Viewport & Dynamic Astrolabe Stage Metrics
      ========================================================================= */
   const Viewport = {
     canvas: null,
     ctx: null,
+    stageEl: null,
     width: 0,
     height: 0,
     dpr: 1,
     centerX: 0,
     centerY: 0,
     planisphereRadius: 0,
+    stageRect: null,
 
-    attach(canvas) {
+    attach(canvas, stageEl) {
       this.canvas = canvas;
+      this.stageEl = stageEl;
       this.ctx = canvas.getContext('2d', { alpha: false });
       this.resize();
     },
@@ -291,36 +373,42 @@
 
       this.canvas.width = Math.floor(this.width * this.dpr);
       this.canvas.height = Math.floor(this.height * this.dpr);
-
       this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
       this.centerX = this.width * 0.5;
       this.centerY = this.height * 0.5;
-      this.planisphereRadius = Math.min(this.width, this.height) * 0.36;
+      this.planisphereRadius = Math.min(this.width, this.height) * 0.34;
+
+      if (this.stageEl) {
+        const sRect = this.stageEl.getBoundingClientRect();
+        if (sRect.width > 0 && sRect.height > 0) {
+          this.stageRect = {
+            cx: sRect.left - rect.left + sRect.width * 0.5,
+            cy: sRect.top - rect.top + sRect.height * 0.5,
+            radius: MathUtils.clamp(Math.min(sRect.width, sRect.height) * 0.42, 48, 220),
+          };
+        }
+      }
     },
   };
 
   /* =========================================================================
-     6. Input Manager (Pointer + Keyboard Foundation)
+     6. Input Manager
      ========================================================================= */
   const InputManager = {
-    pointer: {
-      x: 0,
-      y: 0,
-      active: false,
-      down: false,
-    },
-    keysDown: new Set(),
+    pointer: { x: 0, y: 0, nx: 0, ny: 0, active: false, down: false },
 
     attach(canvas, onAction) {
       const updatePointer = (event) => {
         const rect = canvas.getBoundingClientRect();
         this.pointer.x = event.clientX - rect.left;
         this.pointer.y = event.clientY - rect.top;
+        this.pointer.nx = rect.width ? (this.pointer.x / rect.width - 0.5) * 2 : 0;
+        this.pointer.ny = rect.height ? (this.pointer.y / rect.height - 0.5) * 2 : 0;
         this.pointer.active = true;
       };
 
-      canvas.addEventListener('pointermove', (event) => {
+      window.addEventListener('pointermove', (event) => {
         updatePointer(event);
         onAction({ type: 'pointermove', pointer: { ...this.pointer } });
       });
@@ -337,176 +425,748 @@
         onAction({ type: 'pointerup', pointer: { ...this.pointer } });
       });
 
-      canvas.addEventListener('pointerleave', () => {
-        this.pointer.active = false;
-      });
-
       window.addEventListener('keydown', (event) => {
-        this.keysDown.add(event.code);
         onAction({ type: 'keydown', code: event.code, event });
-      });
-
-      window.addEventListener('keyup', (event) => {
-        this.keysDown.delete(event.code);
       });
     },
   };
 
   /* =========================================================================
-     7. Initial Scene Foundation Module (Phase 0 Scaffold)
+     7. Celestial Main Menu & Observatory Scene (Phase 0 + Phase 1)
      ========================================================================= */
-  const FoundationScene = PhaseRegistry.register({
-    id: 'phase-0-foundation',
+  const CelestialObservatoryScene = PhaseRegistry.register({
+    id: 'phase-1-celestial-menu',
     stars: [],
-    ringAngleOuter: 0,
-    ringAngleInner: 0,
+    goldenMotes: [],
+    constellations: [],
+    chartStars: [],
     elapsed: 0,
+    outerAngle: 0,
+    reteAngle: 0.45,
+    alidadeAngle: -0.65,
+    parallaxX: 0,
+    parallaxY: 0,
+    astrolabePose: { x: 0, y: 0, r: 0, initialized: false },
 
-    init(game) {
-      this.stars = this.createAmbientStars(CONFIG.ambientStarCount);
-      this.ringAngleOuter = 0;
-      this.ringAngleInner = MathUtils.degToRad(22.5);
+    init() {
+      this.stars = this.createStars(CONFIG.ambientStarCount);
+      this.goldenMotes = this.createGoldenMotes(CONFIG.maxGoldenParticles);
+      this.constellations = this.createSkyConstellations();
+      this.chartStars = this.createChartStars();
       this.elapsed = 0;
-      void game;
     },
 
-    createAmbientStars(count) {
+    createStars(count) {
       const stars = [];
       for (let i = 0; i < count; i++) {
+        const layer = i % 3; // 0 = far, 1 = mid, 2 = bright foreground
         stars.push({
           nx: MathUtils.seededRandom(i * 3 + 1),
           ny: MathUtils.seededRandom(i * 3 + 2),
-          size: 0.8 + MathUtils.seededRandom(i * 3 + 3) * 1.7,
+          size: layer === 2 ? 1.5 + MathUtils.seededRandom(i * 5 + 3) * 1.1 : 0.65 + layer * 0.45,
+          layer,
+          sparkle: layer === 2 && i % 4 === 0,
+          tint: i % 5 === 0 ? PALETTE.goldBright : PALETTE.ivory,
           phase: MathUtils.seededRandom(i * 7 + 5) * MathUtils.TAU,
+          speed: 0.9 + MathUtils.seededRandom(i * 9 + 4) * 1.5,
         });
       }
       return stars;
     },
 
-    update(dt, state) {
+    createGoldenMotes(count) {
+      const motes = [];
+      for (let i = 0; i < count; i++) {
+        motes.push({
+          x: MathUtils.seededRandom(i * 13 + 2),
+          y: MathUtils.seededRandom(i * 13 + 5),
+          radius: 1.2 + MathUtils.seededRandom(i * 13 + 7) * 2.5,
+          riseSpeed: 0.012 + MathUtils.seededRandom(i * 13 + 11) * 0.022,
+          swayAmp: 0.008 + MathUtils.seededRandom(i * 13 + 17) * 0.016,
+          swayFreq: 0.5 + MathUtils.seededRandom(i * 13 + 19) * 1.1,
+          phase: MathUtils.seededRandom(i * 13 + 23) * MathUtils.TAU,
+          alpha: 0.25 + MathUtils.seededRandom(i * 13 + 29) * 0.55,
+        });
+      }
+      return motes;
+    },
+
+    createSkyConstellations() {
+      // Normalized sky clusters flanking the central astrolabe
+      return [
+        [
+          { x: 0.11, y: 0.24 },
+          { x: 0.16, y: 0.31 },
+          { x: 0.22, y: 0.28 },
+          { x: 0.25, y: 0.38 },
+          { x: 0.17, y: 0.42 },
+        ],
+        [
+          { x: 0.77, y: 0.22 },
+          { x: 0.83, y: 0.29 },
+          { x: 0.89, y: 0.25 },
+          { x: 0.85, y: 0.37 },
+        ],
+        [
+          { x: 0.13, y: 0.67 },
+          { x: 0.19, y: 0.73 },
+          { x: 0.24, y: 0.69 },
+          { x: 0.21, y: 0.8 },
+        ],
+        [
+          { x: 0.78, y: 0.65 },
+          { x: 0.84, y: 0.71 },
+          { x: 0.9, y: 0.67 },
+          { x: 0.86, y: 0.79 },
+        ],
+      ];
+    },
+
+    createChartStars() {
+      // Decorative stars plotted on the antique parchment star-wheel
+      const pts = [];
+      for (let i = 0; i < 18; i++) {
+        const angle = (i / 18) * MathUtils.TAU + MathUtils.seededRandom(i + 40) * 0.22;
+        const dist = 0.26 + MathUtils.seededRandom(i + 80) * 0.48;
+        pts.push({
+          angle,
+          dist,
+          size: i % 3 === 0 ? 2.6 : 1.7,
+        });
+      }
+      return pts;
+    },
+
+    update(dt, state, viewport) {
       this.elapsed += dt;
-      if (state.mode !== GAME_STATES.PAUSED) {
-        const speedMultiplier = state.mode === GAME_STATES.ACTIVE ? 1 : 0.45;
-        this.ringAngleOuter =
-          (this.ringAngleOuter + CONFIG.baseRingRotationSpeed * speedMultiplier * dt) %
-          MathUtils.TAU;
-        this.ringAngleInner =
-          (this.ringAngleInner - CONFIG.baseRingRotationSpeed * 1.4 * speedMultiplier * dt) %
-          MathUtils.TAU;
+
+      const settings = state.settings || DEFAULT_SETTINGS;
+      const motionFactor =
+        state.mode === GAME_STATES.PAUSED || settings.motion === 'still'
+          ? 0
+          : settings.motion === 'serene'
+            ? 0.45
+            : 1;
+
+      const activeBoost = state.mode === GAME_STATES.ACTIVE ? 1.25 : 1;
+      const pace = CONFIG.baseRingRotationSpeed * motionFactor * activeBoost;
+
+      this.outerAngle = (this.outerAngle + pace * dt) % MathUtils.TAU;
+      this.reteAngle = (this.reteAngle - pace * 1.35 * dt) % MathUtils.TAU;
+      this.alidadeAngle = (this.alidadeAngle + pace * 0.55 * dt) % MathUtils.TAU;
+
+      // Smooth pointer parallax
+      const targetPx = InputManager.pointer.active ? InputManager.pointer.nx * 10 : 0;
+      const targetPy = InputManager.pointer.active ? InputManager.pointer.ny * 10 : 0;
+      const smooth = Math.min(1, dt * 4.5);
+      this.parallaxX = MathUtils.lerp(this.parallaxX, targetPx, smooth);
+      this.parallaxY = MathUtils.lerp(this.parallaxY, targetPy, smooth);
+
+      // Update floating golden particles
+      const activeMoteLimit = this.getActiveMoteCount(settings.particles);
+      for (let i = 0; i < activeMoteLimit; i++) {
+        const m = this.goldenMotes[i];
+        m.y -= m.riseSpeed * dt * (0.6 + 0.4 * motionFactor);
+        if (m.y < -0.04) {
+          m.y = 1.04;
+          m.x = MathUtils.seededRandom(this.elapsed * 3 + i) % 1;
+        }
+      }
+
+      // Smoothly interpolate astrolabe position between menu stage and active center
+      const target =
+        state.mode === GAME_STATES.TITLE && viewport.stageRect
+          ? viewport.stageRect
+          : { cx: viewport.centerX, cy: viewport.centerY, radius: viewport.planisphereRadius };
+
+      if (!this.astrolabePose.initialized) {
+        this.astrolabePose.x = target.cx;
+        this.astrolabePose.y = target.cy;
+        this.astrolabePose.r = target.radius;
+        this.astrolabePose.initialized = true;
+      } else {
+        const poseLerp = Math.min(1, dt * 7);
+        this.astrolabePose.x = MathUtils.lerp(this.astrolabePose.x, target.cx, poseLerp);
+        this.astrolabePose.y = MathUtils.lerp(this.astrolabePose.y, target.cy, poseLerp);
+        this.astrolabePose.r = MathUtils.lerp(this.astrolabePose.r, target.radius, poseLerp);
       }
     },
 
+    getActiveMoteCount(settingValue) {
+      if (settingValue === 'off') return 0;
+      if (settingValue === 'low') return 18;
+      return this.goldenMotes.length;
+    },
+
     render(ctx, viewport, state) {
-      const { width, height, centerX, centerY, planisphereRadius } = viewport;
+      const { width, height } = viewport;
+      const settings = state.settings || DEFAULT_SETTINGS;
+      const ax = this.astrolabePose.x;
+      const ay = this.astrolabePose.y;
+      const ar = this.astrolabePose.r;
 
-      // 1. Deep navy celestial backdrop
-      DrawUtils.drawRadialBackdrop(ctx, width, height, centerX, centerY, planisphereRadius);
+      // 1. Deep navy celestial background
+      DrawUtils.drawRadialBackdrop(ctx, width, height, ax, ay, ar);
 
-      // 2. Subtle twinkling starfield
-      this.renderStarfield(ctx, width, height);
+      // 2. Subtle outer celestial horizon arcs
+      this.renderCelestialGrid(ctx, ax, ay, Math.max(width, height));
 
-      // 3. Planisphere parchment disc & brass concentric rings
-      this.renderPlanisphereBase(ctx, centerX, centerY, planisphereRadius);
+      // 3. Animated starfield & faint constellations
+      this.renderStarfield(ctx, width, height, settings.stars);
+      this.renderSkyConstellations(ctx, width, height);
 
-      // 4. Pointer tracking reticle when canvas is active
+      // 4. Central astrolabe / star-wheel illustration
+      this.renderAstrolabe(ctx, ax, ay, ar);
+
+      // 5. Floating golden dust motes
+      this.renderGoldenMotes(ctx, width, height, settings.particles);
+
+      // 6. Active mode pointer reticle
       if (state.mode === GAME_STATES.ACTIVE && InputManager.pointer.active) {
         DrawUtils.drawReticle(ctx, InputManager.pointer.x, InputManager.pointer.y, 14);
       }
     },
 
-    renderStarfield(ctx, width, height) {
+    renderCelestialGrid(ctx, cx, cy, maxSpan) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(212, 175, 55, 0.08)';
+      ctx.lineWidth = 1;
+
+      const radii = [maxSpan * 0.24, maxSpan * 0.38, maxSpan * 0.54];
+      for (let i = 0; i < radii.length; i++) {
+        ctx.beginPath();
+        ctx.setLineDash(i === 1 ? [6, 8] : []);
+        ctx.arc(cx, cy, radii[i], 0, MathUtils.TAU);
+        ctx.stroke();
+      }
+      ctx.restore();
+    },
+
+    renderStarfield(ctx, width, height, starSetting) {
+      const rich = starSetting !== 'soft';
       ctx.save();
       for (let i = 0; i < this.stars.length; i++) {
         const s = this.stars[i];
-        const alpha = 0.25 + 0.5 * (0.5 + 0.5 * Math.sin(this.elapsed * 1.4 + s.phase));
-        ctx.fillStyle = `rgba(250, 246, 237, ${alpha.toFixed(3)})`;
+        const depth = (s.layer + 1) * 0.35;
+        const sx = s.nx * width + this.parallaxX * depth;
+        const sy = s.ny * height + this.parallaxY * depth;
+        const wave = 0.5 + 0.5 * Math.sin(this.elapsed * s.speed + s.phase);
+        const alpha = rich ? 0.22 + 0.65 * wave : 0.16 + 0.35 * wave;
+
+        if (s.sparkle && rich) {
+          DrawUtils.drawStarSparkle(ctx, sx, sy, s.size * 1.35, alpha * 0.9, s.tint);
+        } else {
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = s.tint;
+          ctx.beginPath();
+          ctx.arc(sx, sy, s.size, 0, MathUtils.TAU);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    },
+
+    renderSkyConstellations(ctx, width, height) {
+      if (width < 680) return; // Keep narrow viewports crisp and uncluttered
+
+      ctx.save();
+      const pulse = 0.12 + 0.06 * Math.sin(this.elapsed * 0.6);
+      ctx.strokeStyle = `rgba(212, 175, 55, ${pulse.toFixed(3)})`;
+      ctx.fillStyle = 'rgba(250, 246, 237, 0.45)';
+      ctx.lineWidth = 0.9;
+
+      for (let c = 0; c < this.constellations.length; c++) {
+        const nodes = this.constellations[c];
         ctx.beginPath();
-        ctx.arc(s.nx * width, s.ny * height, s.size, 0, MathUtils.TAU);
+        for (let n = 0; n < nodes.length; n++) {
+          const px = nodes[n].x * width + this.parallaxX * 0.4;
+          const py = nodes[n].y * height + this.parallaxY * 0.4;
+          if (n === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+
+        for (let n = 0; n < nodes.length; n++) {
+          const px = nodes[n].x * width + this.parallaxX * 0.4;
+          const py = nodes[n].y * height + this.parallaxY * 0.4;
+          ctx.beginPath();
+          ctx.arc(px, py, 1.8, 0, MathUtils.TAU);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    },
+
+    renderGoldenMotes(ctx, width, height, particleSetting) {
+      const count = this.getActiveMoteCount(particleSetting);
+      if (count === 0) return;
+
+      ctx.save();
+      for (let i = 0; i < count; i++) {
+        const m = this.goldenMotes[i];
+        const sway = Math.sin(this.elapsed * m.swayFreq + m.phase) * m.swayAmp;
+        const mx = (m.x + sway) * width + this.parallaxX * 0.55;
+        const my = m.y * height + this.parallaxY * 0.55;
+        const flicker = 0.65 + 0.35 * Math.sin(this.elapsed * 2.1 + m.phase);
+        const alpha = m.alpha * flicker;
+
+        const glow = ctx.createRadialGradient(mx, my, 0, mx, my, m.radius * 3.8);
+        glow.addColorStop(0, `rgba(250, 246, 237, ${(alpha * 0.95).toFixed(3)})`);
+        glow.addColorStop(0.35, `rgba(242, 212, 121, ${(alpha * 0.65).toFixed(3)})`);
+        glow.addColorStop(1, 'rgba(212, 175, 55, 0)');
+
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(mx, my, m.radius * 3.8, 0, MathUtils.TAU);
         ctx.fill();
       }
       ctx.restore();
     },
 
-    renderPlanisphereBase(ctx, cx, cy, radius) {
-      if (radius <= 8) return;
+    renderAstrolabe(ctx, cx, cy, radius) {
+      if (radius <= 12) return;
 
-      // Outer brass bezel halo
-      DrawUtils.drawCircle(ctx, cx, cy, radius * 1.07, {
-        stroke: 'rgba(212, 175, 55, 0.35)',
-        lineWidth: 1.5,
-      });
+      ctx.save();
 
-      // Antique parchment dial gradient
-      const parchmentGrad = ctx.createRadialGradient(cx, cy, radius * 0.1, cx, cy, radius);
-      parchmentGrad.addColorStop(0, PALETTE.ivory);
-      parchmentGrad.addColorStop(0.55, PALETTE.parchmentLight);
-      parchmentGrad.addColorStop(0.92, PALETTE.parchmentMid);
-      parchmentGrad.addColorStop(1, PALETTE.parchmentEdge);
+      // Ambient warm golden aura behind the instrument
+      const aura = ctx.createRadialGradient(cx, cy, radius * 0.4, cx, cy, radius * 1.45);
+      aura.addColorStop(0, 'rgba(212, 175, 55, 0.22)');
+      aura.addColorStop(0.6, 'rgba(28, 37, 65, 0.14)');
+      aura.addColorStop(1, 'rgba(11, 19, 43, 0)');
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius * 1.45, 0, MathUtils.TAU);
+      ctx.fill();
 
-      DrawUtils.drawCircle(ctx, cx, cy, radius, {
-        fill: parchmentGrad,
+      // Outer suspension throne ring (top crown)
+      const throneY = cy - radius * 1.11;
+      DrawUtils.drawCircle(ctx, cx, throneY, radius * 0.085, {
         stroke: PALETTE.gold,
-        lineWidth: 2.5,
+        lineWidth: 2,
       });
-
-      // Inner ink & gold astrolabe rings
-      DrawUtils.drawCircle(ctx, cx, cy, radius * 0.86, {
-        stroke: PALETTE.goldAntique,
+      DrawUtils.drawCircle(ctx, cx, throneY + radius * 0.06, radius * 0.032, {
+        fill: PALETTE.goldBright,
+        stroke: PALETTE.navyDeep,
         lineWidth: 1.2,
       });
-      DrawUtils.drawCircle(ctx, cx, cy, radius * 0.68, {
-        stroke: 'rgba(36, 28, 20, 0.35)',
+
+      // Outer celestial halo & cardinal markers
+      DrawUtils.drawCircle(ctx, cx, cy, radius * 1.14, {
+        stroke: 'rgba(212, 175, 55, 0.26)',
         lineWidth: 1,
-        dash: [6, 5],
+        dash: [4, 6],
       });
-      DrawUtils.drawCircle(ctx, cx, cy, radius * 0.44, {
-        stroke: PALETTE.gold,
-        lineWidth: 1.4,
+      this.renderCardinalDiamonds(ctx, cx, cy, radius * 1.14);
+
+      // Metallic brass mater bezel
+      const brassGrad = ctx.createLinearGradient(cx - radius, cy - radius, cx + radius, cy + radius);
+      brassGrad.addColorStop(0, PALETTE.goldBright);
+      brassGrad.addColorStop(0.35, PALETTE.gold);
+      brassGrad.addColorStop(0.7, PALETTE.goldAntique);
+      brassGrad.addColorStop(1, PALETTE.goldBright);
+
+      DrawUtils.drawCircle(ctx, cx, cy, radius * 1.03, {
+        fill: brassGrad,
+        stroke: PALETTE.goldDeep,
+        lineWidth: 1.6,
       });
 
-      // Rotating degree ticks (outer & inner dials)
-      DrawUtils.drawRingTicks(ctx, cx, cy, radius * 0.98, 72, radius * 0.035, {
-        stroke: PALETTE.ink,
-        lineWidth: 1,
+      // Dark navy recessed chapter ring for Roman numerals
+      DrawUtils.drawCircle(ctx, cx, cy, radius * 0.96, {
+        fill: PALETTE.navyDeep,
+        stroke: PALETTE.gold,
+        lineWidth: 1.2,
+      });
+
+      this.renderRomanChapterRing(ctx, cx, cy, radius * 0.895, this.outerAngle * 0.25);
+
+      // Antique parchment tympan (star-chart plate)
+      const tympanR = radius * 0.82;
+      const parchmentPattern = ParchmentTexture.getPattern(ctx);
+      DrawUtils.drawCircle(ctx, cx, cy, tympanR, {
+        fill: parchmentPattern || PALETTE.parchmentLight,
+      });
+
+      // Warm radial aging vignette on the parchment plate
+      const vignette = ctx.createRadialGradient(cx, cy, tympanR * 0.15, cx, cy, tympanR);
+      vignette.addColorStop(0, 'rgba(250, 246, 237, 0.45)');
+      vignette.addColorStop(0.68, 'rgba(220, 201, 163, 0.12)');
+      vignette.addColorStop(1, 'rgba(130, 96, 44, 0.34)');
+      DrawUtils.drawCircle(ctx, cx, cy, tympanR, {
+        fill: vignette,
+        stroke: PALETTE.goldAntique,
+        lineWidth: 1.6,
+      });
+
+      // Stereographic projection arcs & engraved constellation chart on parchment
+      this.renderTympanEngravings(ctx, cx, cy, tympanR);
+
+      // Degree tick ring on parchment perimeter
+      DrawUtils.drawRingTicks(ctx, cx, cy, tympanR * 0.985, 72, radius * 0.025, {
+        stroke: 'rgba(36, 27, 19, 0.65)',
+        lineWidth: 0.9,
         majorEvery: 6,
-        majorLength: radius * 0.07,
-        rotation: this.ringAngleOuter,
+        majorLength: radius * 0.048,
+        rotation: this.outerAngle,
       });
 
-      DrawUtils.drawRingTicks(ctx, cx, cy, radius * 0.66, 24, radius * 0.03, {
-        stroke: PALETTE.goldAntique,
-        lineWidth: 1.2,
-        majorEvery: 3,
-        majorLength: radius * 0.055,
-        rotation: this.ringAngleInner,
-      });
+      // Rotating brass Rete (off-center ecliptic star-wheel & pointers)
+      this.renderBrassRete(ctx, cx, cy, tympanR, this.reteAngle);
 
-      // Central compass emblem & pivot pin
+      // Rotating sighting Alidade bar
+      this.renderAlidade(ctx, cx, cy, radius * 0.8, this.alidadeAngle);
+
+      // Central faceted compass rose & navy jewel pin
       DrawUtils.drawCompassRose(
         ctx,
         cx,
         cy,
-        radius * 0.34,
-        radius * 0.11,
+        radius * 0.24,
+        radius * 0.082,
         8,
-        this.ringAngleOuter * 0.5
+        this.outerAngle * 0.5
       );
-      DrawUtils.drawCircle(ctx, cx, cy, Math.max(4, radius * 0.045), {
+      DrawUtils.drawCircle(ctx, cx, cy, Math.max(4.5, radius * 0.042), {
         fill: PALETTE.navyDeep,
         stroke: PALETTE.goldBright,
-        lineWidth: 2,
+        lineWidth: 1.8,
       });
+
+      ctx.restore();
+    },
+
+    renderCardinalDiamonds(ctx, cx, cy, ringR) {
+      ctx.save();
+      ctx.fillStyle = PALETTE.goldBright;
+      for (let i = 0; i < 4; i++) {
+        const a = (i * Math.PI) / 2;
+        const p = MathUtils.polarToCartesian(cx, cy, ringR, a);
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(a + Math.PI / 4);
+        ctx.fillRect(-3, -3, 6, 6);
+        ctx.restore();
+      }
+      ctx.restore();
+    },
+
+    renderRomanChapterRing(ctx, cx, cy, textRadius, rotation) {
+      ctx.save();
+      const fontSize = Math.max(8, Math.round(textRadius * 0.085));
+      ctx.font = `600 ${fontSize}px "Palatino Linotype", "Book Antiqua", Georgia, serif`;
+      ctx.fillStyle = PALETTE.ivoryMuted;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      for (let i = 0; i < 12; i++) {
+        const angle = rotation + (i / 12) * MathUtils.TAU - Math.PI / 2;
+        const pos = MathUtils.polarToCartesian(cx, cy, textRadius, angle);
+        ctx.save();
+        ctx.translate(pos.x, pos.y);
+        ctx.rotate(angle + Math.PI / 2);
+        ctx.fillText(ROMAN_NUMERALS[i], 0, 0);
+        ctx.restore();
+      }
+      ctx.restore();
+    },
+
+    renderTympanEngravings(ctx, cx, cy, tympanR) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, tympanR - 1, 0, MathUtils.TAU);
+      ctx.clip();
+
+      // Tropic & Equator circles
+      DrawUtils.drawCircle(ctx, cx, cy, tympanR * 0.72, {
+        stroke: 'rgba(36, 27, 19, 0.25)',
+        lineWidth: 1,
+      });
+      DrawUtils.drawCircle(ctx, cx, cy, tympanR * 0.46, {
+        stroke: 'rgba(154, 118, 28, 0.42)',
+        lineWidth: 1,
+        dash: [4, 4],
+      });
+
+      // Stereographic horizon & meridian arcs
+      ctx.strokeStyle = 'rgba(36, 27, 19, 0.2)';
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.arc(cx, cy - tympanR * 0.34, tympanR * 0.88, 0.15, Math.PI - 0.15);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(cx, cy + tympanR * 0.38, tympanR * 0.85, Math.PI + 0.2, MathUtils.TAU - 0.2);
+      ctx.stroke();
+
+      // Crosshair axes
+      ctx.beginPath();
+      ctx.moveTo(cx - tympanR, cy);
+      ctx.lineTo(cx + tympanR, cy);
+      ctx.moveTo(cx, cy - tympanR);
+      ctx.lineTo(cx, cy + tympanR);
+      ctx.stroke();
+
+      // Engraved chart stars & delicate constellation lines on parchment
+      ctx.strokeStyle = 'rgba(154, 118, 28, 0.48)';
+      ctx.lineWidth = 0.95;
+      ctx.beginPath();
+      for (let i = 0; i < this.chartStars.length; i++) {
+        const cs = this.chartStars[i];
+        const pos = MathUtils.polarToCartesian(
+          cx,
+          cy,
+          cs.dist * tympanR,
+          cs.angle + this.outerAngle * 0.4
+        );
+        if (i % 3 === 0) ctx.moveTo(pos.x, pos.y);
+        else ctx.lineTo(pos.x, pos.y);
+      }
+      ctx.stroke();
+
+      for (let i = 0; i < this.chartStars.length; i++) {
+        const cs = this.chartStars[i];
+        const pos = MathUtils.polarToCartesian(
+          cx,
+          cy,
+          cs.dist * tympanR,
+          cs.angle + this.outerAngle * 0.4
+        );
+        DrawUtils.drawCircle(ctx, pos.x, pos.y, cs.size, {
+          fill: i % 3 === 0 ? PALETTE.navyDeep : PALETTE.goldAntique,
+          stroke: PALETTE.ivory,
+          lineWidth: 0.6,
+        });
+      }
+
+      ctx.restore();
+    },
+
+    renderBrassRete(ctx, cx, cy, tympanR, angle) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(angle);
+
+      // Eccentric ecliptic ring
+      const ecY = -tympanR * 0.14;
+      const ecR = tympanR * 0.56;
+      DrawUtils.drawCircle(ctx, 0, ecY, ecR, {
+        stroke: PALETTE.gold,
+        lineWidth: Math.max(2.2, tympanR * 0.036),
+      });
+      DrawUtils.drawCircle(ctx, 0, ecY, ecR - tympanR * 0.018, {
+        stroke: PALETTE.goldBright,
+        lineWidth: 0.9,
+      });
+
+      // Sweeping star pointers along the rete
+      ctx.strokeStyle = PALETTE.goldAntique;
+      ctx.fillStyle = PALETTE.goldBright;
+      ctx.lineWidth = 1.4;
+
+      const pointerAngles = [0.25, 1.35, 2.35, 3.65, 4.85, 5.75];
+      for (let i = 0; i < pointerAngles.length; i++) {
+        const pa = pointerAngles[i];
+        const base = MathUtils.polarToCartesian(0, ecY, ecR, pa);
+        const tip = MathUtils.polarToCartesian(0, ecY, ecR * (i % 2 === 0 ? 1.24 : 0.72), pa + 0.12);
+
+        ctx.beginPath();
+        ctx.moveTo(base.x, base.y);
+        ctx.quadraticCurveTo(
+          (base.x + tip.x) * 0.5 + 6,
+          (base.y + tip.y) * 0.5 - 6,
+          tip.x,
+          tip.y
+        );
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(tip.x, tip.y, 2.3, 0, MathUtils.TAU);
+        ctx.fill();
+      }
+
+      ctx.restore();
+    },
+
+    renderAlidade(ctx, cx, cy, spanR, angle) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(angle);
+
+      ctx.strokeStyle = 'rgba(212, 175, 55, 0.72)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-spanR, 0);
+      ctx.lineTo(spanR, 0);
+      ctx.stroke();
+
+      // Sun & Crescent finials on opposite ends of the rule
+      DrawUtils.drawCircle(ctx, spanR * 0.88, 0, Math.max(3.5, spanR * 0.032), {
+        fill: PALETTE.goldBright,
+        stroke: PALETTE.navyDeep,
+        lineWidth: 1,
+      });
+
+      const moonX = -spanR * 0.88;
+      const moonR = Math.max(4, spanR * 0.038);
+      ctx.fillStyle = PALETTE.ivory;
+      ctx.beginPath();
+      ctx.arc(moonX, 0, moonR, 0, MathUtils.TAU);
+      ctx.fill();
+      ctx.fillStyle = PALETTE.navyDeep;
+      ctx.beginPath();
+      ctx.arc(moonX + moonR * 0.42, -moonR * 0.12, moonR * 0.82, 0, MathUtils.TAU);
+      ctx.fill();
+
+      ctx.restore();
     },
   });
 
   /* =========================================================================
-     8. Core Game Application & Initialization System
+     8. Settings & Folio Modal Controller
+     ========================================================================= */
+  const MenuController = {
+    activeModalId: null,
+    lastTriggerEl: null,
+
+    loadSettings() {
+      try {
+        const raw = global.localStorage.getItem(CONFIG.storageKey);
+        if (!raw) return { ...DEFAULT_SETTINGS };
+        return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+      } catch {
+        return { ...DEFAULT_SETTINGS };
+      }
+    },
+
+    saveSettings(settings) {
+      try {
+        global.localStorage.setItem(CONFIG.storageKey, JSON.stringify(settings));
+      } catch {
+        // Ignore storage errors in restricted/private contexts
+      }
+    },
+
+    bind(game) {
+      const { dom } = game;
+
+      // Modal open buttons (How to Play, Settings, Credits)
+      const modalTriggers = document.querySelectorAll('[data-modal-target]');
+      modalTriggers.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.openModal(btn.getAttribute('data-modal-target'), btn);
+        });
+      });
+
+      // Modal close buttons
+      document.querySelectorAll('[data-close-modal]').forEach((btn) => {
+        btn.addEventListener('click', () => this.closeModal());
+      });
+
+      // Backdrop click closes open modal
+      if (dom.modalBackdrop) {
+        dom.modalBackdrop.addEventListener('click', (event) => {
+          if (event.target === dom.modalBackdrop) {
+            this.closeModal();
+          }
+        });
+      }
+
+      // Bind Settings controls live to GameApp.state.settings
+      this.syncSettingsInputs(game);
+    },
+
+    syncSettingsInputs(game) {
+      const settings = game.state.settings;
+      const particlesEl = document.getElementById('setting-particles');
+      const motionEl = document.getElementById('setting-motion');
+      const starsEl = document.getElementById('setting-stars');
+      const audioEl = document.getElementById('setting-audio');
+
+      if (particlesEl) {
+        particlesEl.value = settings.particles;
+        particlesEl.addEventListener('change', () => {
+          settings.particles = particlesEl.value;
+          this.saveSettings(settings);
+        });
+      }
+      if (motionEl) {
+        motionEl.value = settings.motion;
+        motionEl.addEventListener('change', () => {
+          settings.motion = motionEl.value;
+          this.saveSettings(settings);
+        });
+      }
+      if (starsEl) {
+        starsEl.value = settings.stars;
+        starsEl.addEventListener('change', () => {
+          settings.stars = starsEl.value;
+          this.saveSettings(settings);
+        });
+      }
+      if (audioEl) {
+        audioEl.value = String(settings.audioVolume);
+        audioEl.addEventListener('input', () => {
+          settings.audioVolume = Number(audioEl.value);
+          this.saveSettings(settings);
+        });
+      }
+    },
+
+    openModal(modalKey, triggerEl = null) {
+      const backdrop = document.getElementById('modal-backdrop');
+      const targetModal = document.getElementById(`modal-${modalKey}`);
+      if (!backdrop || !targetModal) return;
+
+      this.lastTriggerEl = triggerEl;
+      document.querySelectorAll('.folio-modal').forEach((el) => {
+        el.hidden = el !== targetModal;
+      });
+
+      backdrop.hidden = false;
+      backdrop.setAttribute('aria-hidden', 'false');
+      this.activeModalId = modalKey;
+
+      requestAnimationFrame(() => {
+        backdrop.classList.add('is-open');
+        const closeBtn = targetModal.querySelector('[data-close-modal]');
+        if (closeBtn) closeBtn.focus();
+      });
+    },
+
+    closeModal() {
+      if (!this.activeModalId) return;
+      const backdrop = document.getElementById('modal-backdrop');
+      if (!backdrop) return;
+
+      backdrop.classList.remove('is-open');
+      backdrop.setAttribute('aria-hidden', 'true');
+      const triggerToRestore = this.lastTriggerEl;
+      this.activeModalId = null;
+      this.lastTriggerEl = null;
+
+      window.setTimeout(() => {
+        if (!this.activeModalId) {
+          backdrop.hidden = true;
+          document.querySelectorAll('.folio-modal').forEach((el) => {
+            el.hidden = true;
+          });
+          if (triggerToRestore && typeof triggerToRestore.focus === 'function') {
+            triggerToRestore.focus();
+          }
+        }
+      }, 220);
+    },
+  };
+
+  /* =========================================================================
+     9. Core Game Application & Initialization System
      ========================================================================= */
   const GameApp = {
     state: {
       mode: GAME_STATES.BOOT,
       phase: CONFIG.phaseLabel,
       initialized: false,
+      settings: { ...DEFAULT_SETTINGS },
     },
     dom: {},
     rafId: 0,
@@ -515,16 +1175,22 @@
     async init() {
       if (this.state.initialized) return;
 
+      this.state.settings = MenuController.loadSettings();
       this.cacheDom();
-      this.setStatusText('Loading instruments…');
+      this.setStatusText('Aligning Spheres…');
 
-      Viewport.attach(this.dom.canvas);
+      Viewport.attach(this.dom.canvas, this.dom.astrolabeStage);
       await AssetRegistry.loadManifest([
         { key: 'emblem', type: 'image', src: 'assets/planisphere-emblem.svg' },
+        { key: 'divider', type: 'image', src: 'assets/celestial-divider.svg' },
       ]);
 
       PhaseRegistry.invoke('init', this);
       this.bindEvents();
+      MenuController.bind(this);
+
+      // Re-measure stage after fonts/layout settle
+      Viewport.resize();
 
       this.state.initialized = true;
       this.setMode(GAME_STATES.TITLE);
@@ -535,8 +1201,11 @@
       this.dom = {
         shell: document.getElementById('game-shell'),
         canvas: document.getElementById('game-canvas'),
+        astrolabeStage: document.getElementById('astrolabe-stage'),
         statusText: document.getElementById('status-text'),
-        btnStart: document.getElementById('btn-start'),
+        btnPlay: document.getElementById('btn-play'),
+        btnBackMenu: document.getElementById('btn-back-menu'),
+        modalBackdrop: document.getElementById('modal-backdrop'),
         hintText: document.getElementById('hint-text'),
       };
     },
@@ -545,9 +1214,15 @@
       window.addEventListener('resize', () => this.handleResize());
       window.addEventListener('orientationchange', () => this.handleResize());
 
-      if (this.dom.btnStart) {
-        this.dom.btnStart.addEventListener('click', () => {
+      if (this.dom.btnPlay) {
+        this.dom.btnPlay.addEventListener('click', () => {
           this.setMode(GAME_STATES.ACTIVE);
+        });
+      }
+
+      if (this.dom.btnBackMenu) {
+        this.dom.btnBackMenu.addEventListener('click', () => {
+          this.setMode(GAME_STATES.TITLE);
         });
       }
 
@@ -561,16 +1236,24 @@
 
     handleInput(action) {
       if (action.type === 'keydown') {
-        if (action.code === 'Space' || action.code === 'Enter') {
-          if (this.state.mode === GAME_STATES.TITLE) {
-            action.event.preventDefault();
-            this.setMode(GAME_STATES.ACTIVE);
-          } else if (action.code === 'Space') {
-            action.event.preventDefault();
-            this.togglePause();
+        if (action.code === 'Escape') {
+          if (MenuController.activeModalId) {
+            MenuController.closeModal();
+            return;
           }
-        } else if (action.code === 'Escape' && this.state.mode !== GAME_STATES.TITLE) {
-          this.setMode(GAME_STATES.TITLE);
+          if (this.state.mode !== GAME_STATES.TITLE) {
+            this.setMode(GAME_STATES.TITLE);
+            return;
+          }
+        }
+
+        if (
+          action.code === 'Space' &&
+          !MenuController.activeModalId &&
+          this.state.mode !== GAME_STATES.TITLE
+        ) {
+          action.event.preventDefault();
+          this.togglePause();
         }
       }
 
@@ -590,27 +1273,33 @@
       if (this.dom.shell) {
         this.dom.shell.dataset.state = nextMode;
       }
+
       if (
         nextMode === GAME_STATES.ACTIVE &&
-        this.dom.btnStart &&
-        document.activeElement === this.dom.btnStart
+        document.activeElement instanceof HTMLElement &&
+        document.activeElement.closest('.menu-overlay')
       ) {
-        this.dom.btnStart.blur();
+        document.activeElement.blur();
       }
 
       const statusLabels = {
-        [GAME_STATES.BOOT]: 'Initializing…',
+        [GAME_STATES.BOOT]: 'Aligning Spheres…',
         [GAME_STATES.TITLE]: 'Observatory Ready',
-        [GAME_STATES.ACTIVE]: 'Canvas Active · Phase 0',
+        [GAME_STATES.ACTIVE]: 'Observatory Preview · Phase 1',
         [GAME_STATES.PAUSED]: 'Paused',
       };
       this.setStatusText(statusLabels[nextMode] || nextMode);
 
       if (this.dom.hintText) {
         this.dom.hintText.textContent =
-          nextMode === GAME_STATES.ACTIVE
-            ? 'Press Space to pause · Press Esc for title · Resize window freely'
-            : 'Click Enter Observatory or press Space to preview canvas';
+          nextMode === GAME_STATES.TITLE
+            ? 'Main Menu · Move cursor to inspect the star-wheel'
+            : 'Space to pause · Esc to return to Main Menu';
+      }
+
+      // Ensure stage measurement stays crisp when returning to menu
+      if (nextMode === GAME_STATES.TITLE) {
+        requestAnimationFrame(() => Viewport.resize());
       }
     },
 
@@ -646,7 +1335,7 @@
   };
 
   /* =========================================================================
-     9. Public Namespace & Bootstrap
+     10. Public Namespace & Bootstrap
      ========================================================================= */
   global.ParchmentPlanisphere = {
     CONFIG,
@@ -654,10 +1343,12 @@
     GAME_STATES,
     MathUtils,
     DrawUtils,
+    ParchmentTexture,
     AssetRegistry,
     PhaseRegistry,
     Viewport,
     InputManager,
+    MenuController,
     GameApp,
   };
 
