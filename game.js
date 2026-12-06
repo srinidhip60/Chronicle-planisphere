@@ -39,7 +39,7 @@
 
   const CONFIG = Object.freeze({
     title: 'Parchment Planisphere',
-    phaseLabel: 'Phase 6 — Mirror Panels',
+    phaseLabel: 'Phase 7 — Constellation System',
     maxDeltaSeconds: 0.05,
     maxDpr: 2,
     ambientStarCount: 96,
@@ -2344,15 +2344,15 @@
         y: cy + panel.switchOffset.ry * puzzleRadius,
       };
       const targetRef = this.computeReflectionDir(panel.stationAngle, panel.targetNormal);
-      const receptorDist = puzzleRadius * 0.36;
+      const receptorDist = puzzleRadius * 0.29;
       const receptorPos = {
         x: mirrorPos.x + targetRef.x * receptorDist,
         y: mirrorPos.y + targetRef.y * receptorDist,
       };
 
-      const mirrorRadius = MathUtils.clamp(puzzleRadius * 0.115, 13, 24);
-      const switchRadius = MathUtils.clamp(puzzleRadius * 0.095, 11, 19);
-      const receptorRadius = MathUtils.clamp(puzzleRadius * 0.08, 9, 16);
+      const mirrorRadius = MathUtils.clamp(puzzleRadius * 0.112, 12, 23);
+      const switchRadius = MathUtils.clamp(puzzleRadius * 0.092, 10, 18);
+      const receptorRadius = MathUtils.clamp(puzzleRadius * 0.118, 12, 22);
 
       return {
         mirrorPos,
@@ -2471,7 +2471,7 @@
 
         this.renderConduit(ctx, panel, geo);
         this.renderConstellationBeam(ctx, panel, geo, board);
-        this.renderReceptor(ctx, panel, geo);
+        this.renderReceptor(ctx, panel, geo, board);
         this.renderMirrorHousing(ctx, panel, geo);
         this.renderSwitchMedallion(ctx, panel, geo);
       }
@@ -2547,32 +2547,8 @@
       ctx.restore();
     },
 
-    renderReceptor(ctx, panel, geo) {
-      const { x, y } = geo.receptorPos;
-      const r = geo.receptorRadius;
-
-      if (panel.isAligned) {
-        const aura = ctx.createRadialGradient(x, y, 0, x, y, r * 1.9);
-        aura.addColorStop(0, 'rgba(242, 212, 121, 0.55)');
-        aura.addColorStop(1, 'rgba(242, 212, 121, 0)');
-        DrawUtils.drawCircle(ctx, x, y, r * 1.9, { fill: aura });
-      }
-
-      DrawUtils.drawCircle(ctx, x, y, r, {
-        fill: panel.isAligned ? PALETTE.navyDeep : 'rgba(19, 30, 61, 0.82)',
-        stroke: panel.isAligned ? PALETTE.goldBright : PALETTE.goldAntique,
-        lineWidth: panel.isAligned ? 2 : 1.2,
-      });
-
-      // Miniature constellation star seal inside receptor
-      DrawUtils.drawStarSparkle(
-        ctx,
-        x,
-        y,
-        r * 0.45,
-        panel.isAligned ? 1 : 0.45,
-        panel.isAligned ? PALETTE.goldBright : PALETTE.ivoryMuted
-      );
+    renderReceptor(ctx, panel, geo, board) {
+      ConstellationRenderer.renderReceptorConstellation(ctx, panel, geo, board);
     },
 
     renderMirrorHousing(ctx, panel, geo) {
@@ -2699,28 +2675,531 @@
   };
 
   /* =========================================================================
-     10. Phase 2–6: Centered 2D Parchment Game Board & Mirror Alignment Gameplay
+     9c. Reusable Constellation Discovery, Alignment & Rendering System
+     ========================================================================= */
+  const CONSTELLATION_CATALOG = [
+    {
+      id: 'lyra',
+      name: 'Lyra',
+      latinTitle: 'The Celestial Harp',
+      mirrorId: 'M1',
+      sourceRing: 'middle',
+      stars: [
+        { x: -0.62, y: -0.35, major: true },
+        { x: -0.14, y: -0.56 },
+        { x: 0.48, y: -0.24 },
+        { x: 0.36, y: 0.46, major: true },
+        { x: -0.26, y: 0.38 },
+      ],
+      edges: [
+        [0, 1],
+        [1, 2],
+        [2, 3],
+        [3, 4],
+        [4, 1],
+      ],
+    },
+    {
+      id: 'orionis',
+      name: 'Orionis',
+      latinTitle: "The Hunter's Bow",
+      mirrorId: 'M2',
+      sourceRing: 'outer',
+      stars: [
+        { x: -0.52, y: -0.56, major: true },
+        { x: 0.52, y: -0.48 },
+        { x: -0.22, y: 0.02 },
+        { x: 0.02, y: -0.04, major: true },
+        { x: 0.24, y: -0.1 },
+        { x: -0.44, y: 0.56 },
+        { x: 0.48, y: 0.52, major: true },
+      ],
+      edges: [
+        [0, 2],
+        [1, 4],
+        [2, 3],
+        [3, 4],
+        [2, 5],
+        [4, 6],
+        [5, 6],
+      ],
+    },
+    {
+      id: 'cassiopeia',
+      name: 'Cassiopeia',
+      latinTitle: 'The Crowned Queen',
+      mirrorId: 'M3',
+      sourceRing: 'middle',
+      stars: [
+        { x: -0.74, y: -0.24 },
+        { x: -0.34, y: 0.38, major: true },
+        { x: 0, y: -0.18 },
+        { x: 0.36, y: 0.36, major: true },
+        { x: 0.74, y: -0.28 },
+      ],
+      edges: [
+        [0, 1],
+        [1, 2],
+        [2, 3],
+        [3, 4],
+      ],
+    },
+    {
+      id: 'cygnus',
+      name: 'Cygnus',
+      latinTitle: 'The Northern Swan',
+      mirrorId: 'M4',
+      sourceRing: 'outer',
+      stars: [
+        { x: 0, y: -0.72, major: true },
+        { x: 0, y: -0.08, major: true },
+        { x: 0, y: 0.68 },
+        { x: -0.68, y: -0.15 },
+        { x: 0.68, y: 0.04 },
+      ],
+      edges: [
+        [0, 1],
+        [1, 2],
+        [3, 1],
+        [1, 4],
+      ],
+    },
+  ];
+
+  const ConstellationSystem = {
+    entries: [],
+    discoveredIds: new Set(),
+    activeBanner: null,
+    harmonyBannerShown: false,
+
+    init(catalog = CONSTELLATION_CATALOG) {
+      this.entries = catalog.map((def) => this.createEntry(def));
+      this.reset();
+    },
+
+    createEntry(def) {
+      return {
+        ...def,
+        status: 'unaligned', // 'unaligned' | 'partial' | 'aligned'
+        wheelAligned: false,
+        mirrorAligned: false,
+        discovered: false,
+        glowAnim: 0, // 0..1 trace-in glow animation upon discovery
+        pulse: 0,
+        incorrectFlash: 0,
+      };
+    },
+
+    registerPattern(def) {
+      if (!def || !def.id) return null;
+      const entry = this.createEntry(def);
+      this.entries.push(entry);
+      return entry;
+    },
+
+    reset() {
+      this.discoveredIds.clear();
+      this.activeBanner = null;
+      this.harmonyBannerShown = false;
+      for (let i = 0; i < this.entries.length; i++) {
+        const e = this.entries[i];
+        e.status = 'unaligned';
+        e.wheelAligned = false;
+        e.mirrorAligned = false;
+        e.discovered = false;
+        e.glowAnim = 0;
+        e.pulse = 0;
+        e.incorrectFlash = 0;
+      }
+    },
+
+    getByMirrorId(mirrorId) {
+      for (let i = 0; i < this.entries.length; i++) {
+        if (this.entries[i].mirrorId === mirrorId) return this.entries[i];
+      }
+      return null;
+    },
+
+    getDiscoveredCount() {
+      return this.discoveredIds.size;
+    },
+
+    isDiscovered(id) {
+      return this.discoveredIds.has(id);
+    },
+
+    /**
+     * Reusable detection check comparing StarWheel + MirrorPanels alignment
+     * against all registered constellation definitions.
+     */
+    evaluate(starWheel, mirrorPanels) {
+      let alignedCount = 0;
+      const newlyDiscovered = [];
+
+      for (let i = 0; i < this.entries.length; i++) {
+        const entry = this.entries[i];
+        const mirror = mirrorPanels.getById(entry.mirrorId);
+        const ring = starWheel.layers[entry.sourceRing];
+
+        const wheelReady = Boolean(mirror && mirror.wheelAligned && ring && !ring.isSnapping);
+        const mirrorReady = Boolean(mirror && mirror.mirrorAligned);
+
+        entry.wheelAligned = wheelReady;
+        entry.mirrorAligned = mirrorReady;
+
+        if (wheelReady && mirrorReady) {
+          entry.status = 'aligned';
+          alignedCount += 1;
+
+          if (!this.discoveredIds.has(entry.id)) {
+            this.discoveredIds.add(entry.id);
+            entry.discovered = true;
+            entry.glowAnim = 0.01;
+            entry.pulse = 1;
+            newlyDiscovered.push(entry);
+          }
+        } else if (wheelReady || mirrorReady) {
+          entry.status = 'partial';
+        } else {
+          entry.status = 'unaligned';
+        }
+      }
+
+      if (newlyDiscovered.length > 0) {
+        const names = newlyDiscovered.map((c) => c.name).join(' & ');
+        const title =
+          newlyDiscovered.length === 1
+            ? `${newlyDiscovered[0].name} — ${newlyDiscovered[0].latinTitle}`
+            : `${names} Awakened`;
+        this.activeBanner = {
+          kicker:
+            this.discoveredIds.size === this.entries.length
+              ? 'All Constellations Charted'
+              : 'Constellation Discovered',
+          title,
+          timer: 3.1,
+          isHarmony: this.discoveredIds.size === this.entries.length,
+        };
+      }
+
+      return {
+        alignedCount,
+        discoveredCount: this.discoveredIds.size,
+        newlyDiscovered: newlyDiscovered[0] || null,
+        newlyDiscoveredNames: newlyDiscovered.map((c) => c.name),
+      };
+    },
+
+    /**
+     * Evaluates whether settled positions are misaligned and triggers subtle
+     * incorrect-alignment feedback with a clear diagnostic hint.
+     */
+    detectIncorrectAlignment(targetRingId = null) {
+      const mismatched = [];
+      for (let i = 0; i < this.entries.length; i++) {
+        const e = this.entries[i];
+        if (e.status === 'aligned') continue;
+        if (targetRingId && e.sourceRing !== targetRingId) continue;
+
+        if (e.wheelAligned && !e.mirrorAligned) {
+          e.incorrectFlash = 0.95;
+          mismatched.push(`Rotate Mirror ${e.mirrorId.replace('M', '')} to complete ${e.name}`);
+        } else if (!e.wheelAligned && e.mirrorAligned) {
+          e.incorrectFlash = 0.95;
+          const ringLabel = e.sourceRing === 'outer' ? 'Outer Ring' : 'Middle Ring';
+          mismatched.push(`Align ${ringLabel} for ${e.name}`);
+        } else if (!targetRingId) {
+          e.incorrectFlash = 0.65;
+        }
+      }
+
+      if (mismatched.length > 0) {
+        return { isMisaligned: true, message: mismatched[0] };
+      }
+      if (!targetRingId && this.discoveredIds.size < this.entries.length) {
+        return {
+          isMisaligned: true,
+          message: 'Misaligned: Align Wheel emitters with Mirrors I–IV',
+        };
+      }
+      return { isMisaligned: false, message: '' };
+    },
+
+    update(dt, starWheel, mirrorPanels) {
+      const result = this.evaluate(starWheel, mirrorPanels);
+
+      for (let i = 0; i < this.entries.length; i++) {
+        const e = this.entries[i];
+        if (e.discovered && e.glowAnim < 1) {
+          e.glowAnim = Math.min(1, e.glowAnim + dt * 1.15);
+        }
+        if (e.pulse > 0) {
+          e.pulse = Math.max(0, e.pulse - dt * 0.9);
+        }
+        if (e.incorrectFlash > 0) {
+          e.incorrectFlash = Math.max(0, e.incorrectFlash - dt * 1.6);
+        }
+      }
+
+      if (this.activeBanner) {
+        this.activeBanner.timer -= dt;
+        if (this.activeBanner.timer <= 0) {
+          this.activeBanner = null;
+        }
+      }
+
+      return result;
+    },
+  };
+
+  const ConstellationRenderer = {
+    /**
+     * Renders a connected-star constellation node at each Mirror Receptor,
+     * animating glowing line traces on discovery and copper flash on misalignment.
+     */
+    renderReceptorConstellation(ctx, panel, geo, board) {
+      const entry = ConstellationSystem.getByMirrorId(panel.id);
+      const { x, y } = geo.receptorPos;
+      const r = geo.receptorRadius;
+
+      const isAligned = entry ? entry.status === 'aligned' : panel.isAligned;
+      const isDiscovered = entry ? entry.discovered : false;
+      const isPartial = entry ? entry.status === 'partial' : false;
+      const incorrectFlash = entry ? entry.incorrectFlash : 0;
+      const glowAnim = entry ? entry.glowAnim : 0;
+      const pulse = entry ? entry.pulse : 0;
+
+      // Discovery expanding starlight halo
+      if (isAligned || isDiscovered || pulse > 0) {
+        const auraR = r * (1.8 + pulse * 0.9);
+        const auraAlpha = isAligned ? 0.55 : isDiscovered ? 0.28 : pulse * 0.45;
+        const aura = ctx.createRadialGradient(x, y, 0, x, y, auraR);
+        aura.addColorStop(0, `rgba(242, 212, 121, ${auraAlpha.toFixed(3)})`);
+        aura.addColorStop(1, 'rgba(242, 212, 121, 0)');
+        DrawUtils.drawCircle(ctx, x, y, auraR, { fill: aura });
+      }
+
+      // Incorrect alignment subtle copper-amber warning halo
+      if (incorrectFlash > 0) {
+        DrawUtils.drawCircle(ctx, x, y, r * 1.38, {
+          stroke: `rgba(214, 108, 78, ${(incorrectFlash * 0.78).toFixed(3)})`,
+          lineWidth: 2,
+        });
+      }
+
+      // Medallion disc
+      DrawUtils.drawCircle(ctx, x, y, r, {
+        fill: isAligned || isDiscovered ? PALETTE.navyDeep : 'rgba(14, 22, 46, 0.88)',
+        stroke:
+          incorrectFlash > 0.2
+            ? '#d66c4e'
+            : isAligned
+              ? PALETTE.goldBright
+              : isDiscovered
+                ? PALETTE.gold
+                : isPartial
+                  ? 'rgba(212, 175, 55, 0.72)'
+                  : PALETTE.goldAntique,
+        lineWidth: isAligned ? 2.2 : 1.4,
+      });
+
+      if (entry) {
+        this.drawPatternInsideNode(ctx, x, y, r * 0.66, entry, glowAnim, isAligned, isDiscovered);
+        this.drawNameLabel(ctx, x, y, r, entry, board);
+      }
+    },
+
+    drawPatternInsideNode(ctx, cx, cy, scale, entry, glowAnim, isAligned, isDiscovered) {
+      const { stars, edges } = entry;
+      const totalEdges = edges.length;
+      const traceProgress = isDiscovered ? MathUtils.clamp(glowAnim * 1.25, 0, 1) : 0;
+
+      ctx.save();
+
+      // 1. Base faint guide edges
+      ctx.strokeStyle = isDiscovered
+        ? 'rgba(212, 175, 55, 0.28)'
+        : 'rgba(230, 222, 200, 0.22)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([2, 2]);
+      ctx.beginPath();
+      for (let i = 0; i < edges.length; i++) {
+        const a = stars[edges[i][0]];
+        const b = stars[edges[i][1]];
+        ctx.moveTo(cx + a.x * scale, cy + a.y * scale);
+        ctx.lineTo(cx + b.x * scale, cy + b.y * scale);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // 2. Animated glowing constellation lines when discovered/aligned
+      if (isDiscovered && traceProgress > 0) {
+        ctx.strokeStyle = isAligned ? PALETTE.goldBright : PALETTE.gold;
+        ctx.lineWidth = isAligned ? 1.85 : 1.35;
+        ctx.shadowColor = 'rgba(242, 212, 121, 0.85)';
+        ctx.shadowBlur = isAligned ? 9 : 4;
+
+        const exactEdgePos = traceProgress * totalEdges;
+        ctx.beginPath();
+        for (let i = 0; i < totalEdges; i++) {
+          if (i >= exactEdgePos) break;
+          const segT = Math.min(1, exactEdgePos - i);
+          const a = stars[edges[i][0]];
+          const b = stars[edges[i][1]];
+          const ax = cx + a.x * scale;
+          const ay = cy + a.y * scale;
+          const bx = cx + MathUtils.lerp(a.x, b.x, segT) * scale;
+          const by = cy + MathUtils.lerp(a.y, b.y, segT) * scale;
+          ctx.moveTo(ax, ay);
+          ctx.lineTo(bx, by);
+        }
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+      }
+
+      // 3. Connected stars
+      for (let i = 0; i < stars.length; i++) {
+        const s = stars[i];
+        const sx = cx + s.x * scale;
+        const sy = cy + s.y * scale;
+        const starSize = s.major ? 2.4 : 1.55;
+
+        if (isDiscovered && s.major) {
+          DrawUtils.drawStarSparkle(
+            ctx,
+            sx,
+            sy,
+            starSize * 0.85,
+            isAligned ? 0.95 : 0.72,
+            PALETTE.goldBright
+          );
+        } else {
+          DrawUtils.drawCircle(ctx, sx, sy, starSize, {
+            fill: isDiscovered ? PALETTE.ivory : 'rgba(230, 222, 200, 0.5)',
+          });
+        }
+      }
+
+      ctx.restore();
+    },
+
+    drawNameLabel(ctx, x, y, r, entry, board) {
+      const fontSize = MathUtils.clamp(Math.round(r * 0.62), 8, 11);
+      const isTop = y < board.cy;
+      const labelY = isTop ? y - r - fontSize * 0.85 : y + r + fontSize * 0.9;
+      const text = entry.discovered ? entry.name.toUpperCase() : '···';
+
+      ctx.save();
+      ctx.font = `700 ${fontSize}px "Palatino Linotype", "Book Antiqua", Georgia, serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle =
+        entry.status === 'aligned'
+          ? PALETTE.goldDeep
+          : entry.discovered
+            ? PALETTE.navyDeep
+            : 'rgba(78, 63, 47, 0.58)';
+      ctx.fillText(text, x, labelY);
+      ctx.restore();
+    },
+
+    renderDiscoveryBanner(ctx, board) {
+      const banner = ConstellationSystem.activeBanner;
+      if (!banner) return;
+
+      const fadeIn = MathUtils.clamp((3.1 - banner.timer) * 4, 0, 1);
+      const fadeOut = MathUtils.clamp(banner.timer * 2.2, 0, 1);
+      const alpha = Math.min(fadeIn, fadeOut);
+      if (alpha <= 0.01) return;
+
+      const { y, width, cx } = board;
+      const inset = Math.max(11, Math.min(width, board.height) * 0.028);
+      const bannerW = Math.min(width - inset * 4, 340);
+      const bannerH = 40;
+      const bx = cx - bannerW * 0.5;
+      const by = y + inset + 32;
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      DrawUtils.drawRoundedRect(ctx, bx, by, bannerW, bannerH, 9, {
+        fill: 'rgba(11, 19, 43, 0.92)',
+        stroke: banner.isHarmony ? PALETTE.goldBright : PALETTE.gold,
+        lineWidth: 1.5,
+        shadowColor: 'rgba(4, 8, 22, 0.48)',
+        shadowBlur: 16,
+        shadowOffsetY: 5,
+      });
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = '700 9px "Segoe UI", system-ui, sans-serif';
+      ctx.fillStyle = PALETTE.gold;
+      ctx.fillText(banner.kicker.toUpperCase(), cx, by + 13);
+
+      ctx.font = '700 13px "Palatino Linotype", "Book Antiqua", Georgia, serif';
+      ctx.fillStyle = PALETTE.ivory;
+      ctx.fillText(`✦  ${banner.title}  ✦`, cx, by + 28);
+      ctx.restore();
+    },
+
+    renderDiscoveredTracker(ctx, board) {
+      const { y, width, height, cx } = board;
+      if (width < 420 || height < 350) return;
+
+      const inset = Math.max(11, Math.min(width, height) * 0.028);
+      const trackerY = y + height - inset - 32;
+      const fontSize = MathUtils.clamp(Math.round(width * 0.0145), 9, 11);
+
+      ctx.save();
+      ctx.font = `700 ${fontSize}px "Palatino Linotype", "Book Antiqua", Georgia, serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      const items = ConstellationSystem.entries;
+      const spacing = Math.min(108, (width - inset * 4) / items.length);
+      const startX = cx - ((items.length - 1) * spacing) * 0.5;
+
+      for (let i = 0; i < items.length; i++) {
+        const e = items[i];
+        const ix = startX + i * spacing;
+        const label = e.discovered ? `✦ ${e.name}` : `◇ ${e.name}`;
+        ctx.fillStyle =
+          e.status === 'aligned'
+            ? PALETTE.goldDeep
+            : e.discovered
+              ? PALETTE.navyDeep
+              : 'rgba(78, 63, 47, 0.42)';
+        ctx.fillText(label, ix, trackerY);
+      }
+      ctx.restore();
+    },
+  };
+
+  /* =========================================================================
+     10. Phase 2–7: Centered 2D Parchment Game Board & Constellation Gameplay
          (Input, Update, and Rendering cleanly separated)
      ========================================================================= */
   const GameBoardScene = PhaseRegistry.register({
-    id: 'phase-6-mirror-panels',
+    id: 'phase-7-constellations',
     hoveringPuzzleArea: false,
     pulseWave: 0,
     inspectFlash: 0,
     lastDragTime: 0,
 
     init(game) {
+      ConstellationSystem.init();
       this.resetBoardState(game.state);
     },
 
     resetBoardState(state) {
       StarWheel.reset();
       MirrorPanels.reset();
+      ConstellationSystem.reset();
       this.pulseWave = 0;
       this.inspectFlash = 0;
       if (state && state.session) {
         state.session.elapsedSeconds = 0;
-        state.session.completedSteps = MirrorPanels.evaluateAlignment();
+        state.session.completedSteps = 0;
       }
       this.updateStatusReadout(state);
     },
@@ -2918,6 +3397,11 @@
         if (clickedHub) {
           this.triggerInspectPulse();
           StarWheel.selectNextLayer();
+          const diag = ConstellationSystem.detectIncorrectAlignment();
+          if (diag.isMisaligned) {
+            GameApp.setStatusText(diag.message);
+            this.lastStatusLabel = '';
+          }
         } else if (steppedLayer) {
           this.inspectFlash = 0.55;
         }
@@ -2929,7 +3413,9 @@
             cy,
             puzzleRadius
           );
-          this.updateStatusReadout(state);
+          if (!clickedHub) {
+            this.updateStatusReadout(state);
+          }
         }
         this.syncWheelCursor(viewport, state);
       }
@@ -2991,11 +3477,17 @@
       if (state.mode === GAME_STATES.ACTIVE) {
         state.session.elapsedSeconds += dt;
         StarWheel.update(dt, true);
-        const alignedCount = MirrorPanels.update(dt, true);
+        MirrorPanels.update(dt, true);
+        const constellationState = ConstellationSystem.update(dt, StarWheel, MirrorPanels);
         if (state.session) {
-          state.session.completedSteps = alignedCount;
+          state.session.completedSteps = constellationState.discoveredCount;
         }
-        if (StarWheel.draggingLayerId) {
+        if (constellationState.newlyDiscovered) {
+          this.triggerInspectPulse();
+          const label = constellationState.newlyDiscoveredNames.join(' & ');
+          GameApp.setStatusText(`Discovered · ${label}!`);
+          this.lastStatusLabel = '';
+        } else if (StarWheel.draggingLayerId) {
           this.updateStatusReadout(state);
         }
       }
@@ -3142,6 +3634,10 @@
 
       // Render interactive mirror panels, switches, reflections & constellation receptors
       MirrorPanelRenderer.renderAll(ctx, board);
+
+      // Render discovered constellation tracker & animated discovery banner
+      ConstellationRenderer.renderDiscoveredTracker(ctx, board);
+      ConstellationRenderer.renderDiscoveryBanner(ctx, board);
     },
 
     renderCardinalCompassLabels(ctx, cx, cy, ringR) {
@@ -3611,6 +4107,9 @@
     StarWheel,
     MirrorPanels,
     MirrorPanelRenderer,
+    CONSTELLATION_CATALOG,
+    ConstellationSystem,
+    ConstellationRenderer,
     AssetRegistry,
     PhaseRegistry,
     Viewport,
