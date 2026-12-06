@@ -50,6 +50,23 @@
           <span class="hud-label">Timer</span>
           <strong class="hud-value hud-timer-value" id="hud-timer">00:00</strong>
         </div>
+
+        <div class="hud-metric hud-metric--ink" id="hud-ink-card" aria-label="Ink remaining">
+          <div class="hud-progress-head">
+            <span class="hud-label">Ink</span>
+            <strong class="hud-value hud-ink-value" id="hud-ink-text">100%</strong>
+          </div>
+          <div
+            class="hud-progress-track"
+            role="progressbar"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow="100"
+            id="hud-ink-bar-wrap"
+          >
+            <div class="hud-progress-fill hud-ink-fill" id="hud-ink-fill"></div>
+          </div>
+        </div>
       </div>
 
       <div class="hud-cluster hud-cluster--right">
@@ -202,6 +219,50 @@
       </div>
       <p class="controls-hint" id="hint-text">Drag rings to align stars &middot; Toggle SW I-IV (or 5-8) to rotate mirrors 45&deg; &middot; R to reset</p>
     </footer>
+
+    <!-- =====================================================================
+         END-OF-CHART OVERLAY (Ink Depleted Game Over / Chart Complete)
+         ===================================================================== -->
+    <div class="endgame-backdrop" id="endgame-overlay" hidden aria-hidden="true">
+      <section class="folio-modal endgame-card" role="dialog" aria-modal="true" aria-labelledby="endgame-title">
+        <div class="folio-corner folio-corner--tl" aria-hidden="true"></div>
+        <div class="folio-corner folio-corner--tr" aria-hidden="true"></div>
+        <div class="folio-corner folio-corner--bl" aria-hidden="true"></div>
+        <div class="folio-corner folio-corner--br" aria-hidden="true"></div>
+
+        <header class="folio-header">
+          <p class="folio-kicker" id="endgame-kicker">Marginalia Exhausted</p>
+          <h2 id="endgame-title" class="folio-title">The Ink Has Faded</h2>
+        </header>
+
+        <div class="folio-body endgame-body">
+          <p class="endgame-message" id="endgame-message">
+            The ancient parchment markings dissolved before the star chart was completed.
+          </p>
+
+          <div class="endgame-stats">
+            <div class="endgame-stat">
+              <span class="credit-role">Constellations</span>
+              <strong class="endgame-stat-value" id="endgame-stat-constellations">0 / 4</strong>
+            </div>
+            <div class="endgame-stat">
+              <span class="credit-role" id="endgame-stat-second-label">Time Elapsed</span>
+              <strong class="endgame-stat-value" id="endgame-stat-second-val">00:00</strong>
+            </div>
+          </div>
+        </div>
+
+        <footer class="folio-footer endgame-actions">
+          <button type="button" id="btn-restart-chart" class="menu-btn menu-btn--primary endgame-btn">
+            <span class="btn-sheen" aria-hidden="true"></span>
+            <span class="btn-label">Restart Chart</span>
+          </button>
+          <button type="button" id="btn-endgame-menu" class="folio-close-btn">
+            Main Menu
+          </button>
+        </footer>
+      </section>
+    </div>
 
     <!-- =====================================================================
          ANTIQUE PARCHMENT FOLIO MODALS

@@ -181,8 +181,44 @@ body {
 
 .hud-metric--timer {
   align-items: center;
-  min-width: 102px;
+  min-width: 88px;
   border-color: rgba(242, 212, 121, 0.52);
+}
+
+.hud-metric--ink {
+  min-width: 128px;
+  gap: 0.28rem;
+  transition: border-color 240ms ease, box-shadow 240ms ease;
+}
+
+.hud-metric--ink.is-warning {
+  border-color: rgba(218, 152, 56, 0.72);
+}
+
+.hud-metric--ink.is-low {
+  border-color: rgba(214, 108, 78, 0.88);
+  animation: inkUrgencyPulse 1.15s ease-in-out infinite;
+}
+
+.hud-ink-value {
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-metric--ink.is-low .hud-ink-value {
+  color: #f3a68d;
+}
+
+.hud-ink-fill {
+  width: 100%;
+  background: linear-gradient(90deg, #a67c2e, var(--color-ivory));
+}
+
+.hud-metric--ink.is-warning .hud-ink-fill {
+  background: linear-gradient(90deg, #b86c25, #efb95b);
+}
+
+.hud-metric--ink.is-low .hud-ink-fill {
+  background: linear-gradient(90deg, #993927, #e47d60);
 }
 
 .hud-metric--progress {
@@ -381,7 +417,9 @@ body {
 }
 
 .game-shell[data-state="active"] .menu-overlay,
-.game-shell[data-state="paused"] .menu-overlay {
+.game-shell[data-state="paused"] .menu-overlay,
+.game-shell[data-state="gameover"] .menu-overlay,
+.game-shell[data-state="victory"] .menu-overlay {
   opacity: 0;
   visibility: hidden;
   transform: scale(1.02);
@@ -982,6 +1020,88 @@ body {
   }
 }
 
+/* ==========================================================================
+   End-of-Chart Overlay (Game Over / Victory Folio)
+   ========================================================================== */
+.endgame-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 35;
+  display: grid;
+  place-items: center;
+  padding: var(--hud-padding);
+  background: rgba(6, 10, 24, 0.72);
+  backdrop-filter: blur(5px);
+  opacity: 0;
+  transition: opacity 280ms var(--ease-celestial);
+}
+
+.endgame-backdrop[hidden] {
+  display: none;
+}
+
+.endgame-backdrop.is-open {
+  opacity: 1;
+}
+
+.endgame-backdrop.is-open .endgame-card {
+  transform: translateY(0) scale(1);
+}
+
+.endgame-body {
+  text-align: center;
+  gap: 1.05rem;
+}
+
+.endgame-message {
+  font-size: 0.94rem;
+  line-height: 1.5;
+  color: var(--color-ink-soft);
+}
+
+.endgame-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.endgame-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: 8px;
+  background: rgba(250, 246, 237, 0.54);
+  border: 1px solid rgba(154, 118, 28, 0.26);
+}
+
+.endgame-stat-value {
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  color: var(--color-navy-deep);
+}
+
+.endgame-actions {
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.endgame-btn {
+  max-width: 210px;
+  padding: 0.68rem 1.35rem;
+  font-size: 0.94rem;
+}
+
+@keyframes inkUrgencyPulse {
+  0%,
+  100% {
+    box-shadow: 0 8px 20px rgba(4, 8, 22, 0.48), 0 0 0 rgba(214, 108, 78, 0);
+  }
+  50% {
+    box-shadow: 0 8px 22px rgba(4, 8, 22, 0.58), 0 0 16px rgba(214, 108, 78, 0.48);
+  }
+}
+
 @media (max-width: 760px) {
   .status-pill,
   .hud-pill-text {
@@ -989,15 +1109,16 @@ body {
   }
 
   .hud-metric {
-    padding: 0.32rem 0.65rem;
+    padding: 0.32rem 0.6rem;
   }
 
-  .hud-metric--progress {
-    min-width: 108px;
+  .hud-metric--progress,
+  .hud-metric--ink {
+    min-width: 96px;
   }
 
   .hud-metric--timer {
-    min-width: 82px;
+    min-width: 72px;
   }
 }
 

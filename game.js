@@ -39,12 +39,14 @@
 
   const CONFIG = Object.freeze({
     title: 'Parchment Planisphere',
-    phaseLabel: 'Phase 8 — Mechanical Switches',
+    phaseLabel: 'Phase 9 — Fading Ink',
     maxDeltaSeconds: 0.05,
     maxDpr: 2,
     ambientStarCount: 96,
     maxGoldenParticles: 42,
     baseRingRotationSpeed: 0.075,
+    initialInkSeconds: 75,
+    inkDiscoveryBonus: 8,
     storageKey: 'parchment_planisphere_settings_v1',
   });
 
@@ -53,6 +55,8 @@
     TITLE: 'title',
     ACTIVE: 'active',
     PAUSED: 'paused',
+    GAME_OVER: 'gameover',
+    VICTORY: 'victory',
   });
 
   const ROMAN_NUMERALS = Object.freeze([
@@ -471,22 +475,38 @@
     playMisalignTone() {
       this.playTone(210, 165, 0.14, 'triangle', 0.09, 0);
     },
+
+    playVictoryFanfare() {
+      const notes = [523.25, 659.25, 783.99, 1046.5]; // C5 E5 G5 C6
+      for (let i = 0; i < notes.length; i++) {
+        this.playTone(notes[i], notes[i], 0.65, 'sine', 0.11, i * 0.09);
+      }
+    },
+
+    playGameOver() {
+      const notes = [329.63, 293.66, 246.94, 196.0]; // E4 D4 B3 G3
+      for (let i = 0; i < notes.length; i++) {
+        this.playTone(notes[i], notes[i] * 0.96, 0.45, 'triangle', 0.1, i * 0.11);
+      }
+    },
   };
 
   /* =========================================================================
      3b. Antique Astronomical Manuscript Marginalia & Illustrations
      ========================================================================= */
   const ManuscriptDecor = {
-    renderBoardLayers(ctx, board) {
+    renderBoardLayers(ctx, board, inkRatio = 1) {
       const { x, y, width, height, cx, cy, puzzleRadius, cornerRadius } = board;
       const inset = Math.max(11, Math.min(width, height) * 0.028);
       const innerInset = inset + 6;
+      const marginaliaAlpha = 0.14 + 0.86 * MathUtils.clamp(inkRatio, 0, 1);
 
-      // 1. Subtle scribe margin ruling inside parchment (clipped to board)
+      // 1. Subtle scribe margin ruling & faded illustrations inside parchment
       ctx.save();
       DrawUtils.drawRoundedRect(ctx, x, y, width, height, cornerRadius);
       ctx.clip();
 
+      ctx.globalAlpha = marginaliaAlpha;
       this.renderScribeLines(ctx, x, y, width, height, inset);
 
       // 2. Faded astronomical illustrations & subtle constellations in wide wings
@@ -523,8 +543,11 @@
       DrawUtils.drawCornerOrnament(ctx, x + width - inset, y + height - inset, ornamentSize, 2);
       DrawUtils.drawCornerOrnament(ctx, x + inset, y + height - inset, ornamentSize, 3);
 
-      // 4. Readable manuscript marginalia labels & scale markings
+      // 4. Readable manuscript marginalia labels fading gradually with ink
+      ctx.save();
+      ctx.globalAlpha = 0.2 + 0.8 * MathUtils.clamp(inkRatio, 0, 1);
       this.renderTopBottomMarginalia(ctx, board, inset);
+      ctx.restore();
     },
 
     renderScribeLines(ctx, x, y, width, height, inset) {
@@ -2584,14 +2607,14 @@
   };
 
   const MirrorPanelRenderer = {
-    renderAll(ctx, board) {
+    renderAll(ctx, board, inkRatio = 1) {
       for (let i = 0; i < MirrorPanels.panels.length; i++) {
         const panel = MirrorPanels.panels[i];
         const geo = MirrorPanels.getStationGeometry(panel, board);
 
         this.renderConduit(ctx, panel, geo);
         this.renderConstellationBeam(ctx, panel, geo, board);
-        this.renderReceptor(ctx, panel, geo, board);
+        this.renderReceptor(ctx, panel, geo, board, inkRatio);
         this.renderMirrorHousing(ctx, panel, geo);
         this.renderSwitchMedallion(ctx, panel, geo);
       }
@@ -2680,8 +2703,8 @@
       ctx.restore();
     },
 
-    renderReceptor(ctx, panel, geo, board) {
-      ConstellationRenderer.renderReceptorConstellation(ctx, panel, geo, board);
+    renderReceptor(ctx, panel, geo, board, inkRatio = 1) {
+      ConstellationRenderer.renderReceptorConstellation(ctx, panel, geo, board, inkRatio);
     },
 
     renderMirrorHousing(ctx, panel, geo) {
@@ -3171,7 +3194,7 @@
      * Renders a connected-star constellation node at each Mirror Receptor,
      * animating glowing line traces on discovery and copper flash on misalignment.
      */
-    renderReceptorConstellation(ctx, panel, geo, board) {
+    renderReceptorConstellation(ctx, panel, geo, board, inkRatio = 1) {
       const entry = ConstellationSystem.getByMirrorId(panel.id);
       const { x, y } = geo.receptorPos;
       const r = geo.receptorRadius;
@@ -3218,22 +3241,33 @@
       });
 
       if (entry) {
-        this.drawPatternInsideNode(ctx, x, y, r * 0.66, entry, glowAnim, isAligned, isDiscovered);
+        this.drawPatternInsideNode(
+          ctx,
+          x,
+          y,
+          r * 0.66,
+          entry,
+          glowAnim,
+          isAligned,
+          isDiscovered,
+          inkRatio
+        );
         this.drawNameLabel(ctx, x, y, r, entry, board);
       }
     },
 
-    drawPatternInsideNode(ctx, cx, cy, scale, entry, glowAnim, isAligned, isDiscovered) {
+    drawPatternInsideNode(ctx, cx, cy, scale, entry, glowAnim, isAligned, isDiscovered, inkRatio = 1) {
       const { stars, edges } = entry;
       const totalEdges = edges.length;
       const traceProgress = isDiscovered ? MathUtils.clamp(glowAnim * 1.25, 0, 1) : 0;
 
       ctx.save();
 
-      // 1. Base faint guide edges
+      // 1. Base guide edges fade gently for undiscovered constellations as ink runs low
+      const guideAlpha = isDiscovered ? 0.28 : 0.05 + 0.19 * MathUtils.clamp(inkRatio, 0, 1);
       ctx.strokeStyle = isDiscovered
-        ? 'rgba(212, 175, 55, 0.28)'
-        : 'rgba(230, 222, 200, 0.22)';
+        ? `rgba(212, 175, 55, ${guideAlpha.toFixed(3)})`
+        : `rgba(230, 222, 200, ${guideAlpha.toFixed(3)})`;
       ctx.lineWidth = 1;
       ctx.setLineDash([2, 2]);
       ctx.beginPath();
@@ -3394,7 +3428,7 @@
          (Input, Update, and Rendering cleanly separated)
      ========================================================================= */
   const GameBoardScene = PhaseRegistry.register({
-    id: 'phase-7-constellations',
+    id: 'phase-9-fading-ink',
     hoveringPuzzleArea: false,
     pulseWave: 0,
     inspectFlash: 0,
@@ -3413,9 +3447,18 @@
       this.inspectFlash = 0;
       if (state && state.session) {
         state.session.elapsedSeconds = 0;
+        state.session.inkMax = CONFIG.initialInkSeconds;
+        state.session.inkRemaining = CONFIG.initialInkSeconds;
         state.session.completedSteps = 0;
+        state.session.chartCompleted = false;
+        state.session.victoryDelay = 0;
       }
       this.updateStatusReadout(state);
+    },
+
+    getInkRatio(state) {
+      if (!state || !state.session || !state.session.inkMax) return 1;
+      return MathUtils.clamp(state.session.inkRemaining / state.session.inkMax, 0, 1);
     },
 
     triggerSwitchToggle(switchId) {
@@ -3495,6 +3538,16 @@
 
     /* --- Input Handling --- */
     onInput(action, state, viewport) {
+      if (
+        (state.mode === GAME_STATES.GAME_OVER || state.mode === GAME_STATES.VICTORY) &&
+        action.type === 'keydown' &&
+        !action.event.repeat &&
+        action.code === 'KeyR'
+      ) {
+        GameApp.restartChart();
+        return;
+      }
+
       if (state.mode !== GAME_STATES.ACTIVE && state.mode !== GAME_STATES.PAUSED) {
         this.hoveringPuzzleArea = false;
         StarWheel.hoveredLayerId = null;
@@ -3685,24 +3738,68 @@
 
     /* --- Update Step --- */
     update(dt, state) {
-      if (state.mode !== GAME_STATES.ACTIVE && state.mode !== GAME_STATES.PAUSED) return;
+      const visibleMode =
+        state.mode === GAME_STATES.ACTIVE ||
+        state.mode === GAME_STATES.PAUSED ||
+        state.mode === GAME_STATES.GAME_OVER ||
+        state.mode === GAME_STATES.VICTORY;
+      if (!visibleMode) return;
 
       if (state.mode === GAME_STATES.ACTIVE) {
         state.session.elapsedSeconds += dt;
         StarWheel.update(dt, true);
         MirrorPanels.update(dt, true);
         const constellationState = ConstellationSystem.update(dt, StarWheel, MirrorPanels);
+
         if (state.session) {
           state.session.completedSteps = constellationState.discoveredCount;
         }
+
         if (constellationState.newlyDiscovered) {
           this.triggerInspectPulse();
           SoundEngine.playConstellationChime();
+
+          if (state.session && !state.session.chartCompleted) {
+            const bonus = CONFIG.inkDiscoveryBonus * constellationState.newlyDiscoveredNames.length;
+            state.session.inkRemaining = Math.min(
+              state.session.inkMax,
+              state.session.inkRemaining + bonus
+            );
+          }
+
           const label = constellationState.newlyDiscoveredNames.join(' & ');
-          GameApp.setStatusText(`Discovered · ${label}!`);
+          GameApp.setStatusText(`Discovered · ${label}! (+${CONFIG.inkDiscoveryBonus}s Ink)`);
           this.lastStatusLabel = '';
         } else if (StarWheel.draggingLayerId) {
           this.updateStatusReadout(state);
+        }
+
+        // Check chart completion before ink runs out
+        if (
+          state.session &&
+          !state.session.chartCompleted &&
+          constellationState.discoveredCount >= ConstellationSystem.entries.length
+        ) {
+          state.session.chartCompleted = true;
+          state.session.victoryDelay = 1.15;
+        }
+
+        if (state.session && state.session.chartCompleted) {
+          state.session.victoryDelay -= dt;
+          if (state.session.victoryDelay <= 0) {
+            SoundEngine.playVictoryFanfare();
+            GameApp.setMode(GAME_STATES.VICTORY);
+          }
+        } else if (state.session) {
+          // Gradual urgency: ink evaporates slightly faster as marginalia fades
+          const ratio = this.getInkRatio(state);
+          const drainRate = ratio > 0.55 ? 1 : ratio > 0.25 ? 1.15 : 1.3;
+          state.session.inkRemaining = Math.max(0, state.session.inkRemaining - dt * drainRate);
+
+          if (state.session.inkRemaining <= 0) {
+            SoundEngine.playGameOver();
+            GameApp.setMode(GAME_STATES.GAME_OVER);
+          }
         }
       }
 
@@ -3718,9 +3815,15 @@
 
     /* --- Render Step --- */
     render(ctx, viewport, state) {
-      if (state.mode !== GAME_STATES.ACTIVE && state.mode !== GAME_STATES.PAUSED) return;
+      const visibleMode =
+        state.mode === GAME_STATES.ACTIVE ||
+        state.mode === GAME_STATES.PAUSED ||
+        state.mode === GAME_STATES.GAME_OVER ||
+        state.mode === GAME_STATES.VICTORY;
+      if (!visibleMode) return;
 
       const { board } = viewport;
+      const inkRatio = this.getInkRatio(state);
 
       // 1. Deep navy starlit observatory sky
       CosmosLayer.renderBackdropAndStars(
@@ -3733,11 +3836,11 @@
       );
       CosmosLayer.renderMotes(ctx, viewport, state);
 
-      // 2. Centered antique parchment game board & celestial decorative borders
-      this.renderCenteredBoard(ctx, board);
+      // 2. Centered antique parchment game board & fading manuscript borders
+      this.renderCenteredBoard(ctx, board, inkRatio);
 
       // 3. Centered main puzzle area inside the board
-      this.renderPuzzleArea(ctx, board, state);
+      this.renderPuzzleArea(ctx, board, inkRatio);
 
       // 4. Subtle reticle outside the interactive star wheel
       if (
@@ -3755,7 +3858,7 @@
       }
     },
 
-    renderCenteredBoard(ctx, board) {
+    renderCenteredBoard(ctx, board, inkRatio = 1) {
       const { x, y, width, height, cx, cy, cornerRadius } = board;
       const parchmentPattern = ParchmentTexture.getPattern(ctx);
 
@@ -3769,7 +3872,7 @@
         shadowOffsetY: 14,
       });
 
-      // Warm radial vignette across the parchment board
+      // Warm radial vignette + subtle low-ink urgency edge wash
       ctx.save();
       DrawUtils.drawRoundedRect(ctx, x, y, width, height, cornerRadius);
       ctx.clip();
@@ -3784,12 +3887,18 @@
       );
       vignette.addColorStop(0, 'rgba(250, 246, 237, 0.42)');
       vignette.addColorStop(0.65, 'rgba(220, 201, 163, 0.12)');
-      vignette.addColorStop(1, 'rgba(130, 96, 44, 0.32)');
+      if (inkRatio < 0.35 && !GameApp.state.session.chartCompleted) {
+        const urgency = (1 - inkRatio / 0.35) * (0.28 + 0.1 * Math.sin(CosmosLayer.elapsed * 5));
+        vignette.addColorStop(1, `rgba(148, 58, 38, ${(0.22 + urgency).toFixed(3)})`);
+      } else {
+        vignette.addColorStop(1, 'rgba(130, 96, 44, 0.32)');
+      }
       ctx.fillStyle = vignette;
       ctx.fillRect(x, y, width, height);
 
       // Subtle celestial meridian grid lines across parchment
-      ctx.strokeStyle = 'rgba(36, 27, 19, 0.1)';
+      const gridAlpha = 0.03 + 0.07 * inkRatio;
+      ctx.strokeStyle = `rgba(36, 27, 19, ${gridAlpha.toFixed(3)})`;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(cx, y + 18);
@@ -3799,7 +3908,7 @@
       ctx.stroke();
 
       // Faint diagonal astronomical sightlines
-      ctx.strokeStyle = 'rgba(154, 118, 28, 0.14)';
+      ctx.strokeStyle = `rgba(154, 118, 28, ${(0.04 + 0.1 * inkRatio).toFixed(3)})`;
       ctx.setLineDash([5, 7]);
       ctx.beginPath();
       ctx.moveTo(x + 28, y + 28);
@@ -3812,10 +3921,10 @@
       ctx.restore();
 
       // Antique manuscript borders, scribe lines, marginalia & faded illustrations
-      ManuscriptDecor.renderBoardLayers(ctx, board);
+      ManuscriptDecor.renderBoardLayers(ctx, board, inkRatio);
     },
 
-    renderPuzzleArea(ctx, board) {
+    renderPuzzleArea(ctx, board, inkRatio = 1) {
       const { cx, cy, puzzleRadius } = board;
       if (puzzleRadius <= 20) return;
 
@@ -3847,7 +3956,7 @@
       StarWheelRenderer.render(ctx, cx, cy, puzzleRadius, StarWheel, this.pulseWave);
 
       // Render interactive mirror panels, switches, reflections & constellation receptors
-      MirrorPanelRenderer.renderAll(ctx, board);
+      MirrorPanelRenderer.renderAll(ctx, board, inkRatio);
 
       // Render discovered constellation tracker & animated discovery banner
       ConstellationRenderer.renderDiscoveredTracker(ctx, board);
@@ -3900,11 +4009,17 @@
     lastTimerText: '',
     lastProgressText: '',
     lastLevelText: '',
+    lastInkText: '',
+    lastInkState: '',
 
     bind(game) {
       this.dom = {
         level: document.getElementById('hud-level'),
         timer: document.getElementById('hud-timer'),
+        inkCard: document.getElementById('hud-ink-card'),
+        inkText: document.getElementById('hud-ink-text'),
+        inkFill: document.getElementById('hud-ink-fill'),
+        inkWrap: document.getElementById('hud-ink-bar-wrap'),
         progressText: document.getElementById('hud-progress-text'),
         progressFill: document.getElementById('hud-progress-fill'),
         progressWrap: document.getElementById('hud-progress-bar-wrap'),
@@ -3964,6 +4079,29 @@
         this.lastTimerText = timerText;
       }
 
+      const inkRatio = session.inkMax > 0 ? MathUtils.clamp(session.inkRemaining / session.inkMax, 0, 1) : 0;
+      const inkPct = Math.ceil(inkRatio * 100);
+      const inkText = `${inkPct}%`;
+      if (this.dom.inkText && inkText !== this.lastInkText) {
+        this.dom.inkText.textContent = inkText;
+        this.lastInkText = inkText;
+        if (this.dom.inkFill) {
+          this.dom.inkFill.style.width = `${inkPct}%`;
+        }
+        if (this.dom.inkWrap) {
+          this.dom.inkWrap.setAttribute('aria-valuenow', String(inkPct));
+        }
+      }
+
+      if (this.dom.inkCard) {
+        const inkState = inkPct <= 25 ? 'low' : inkPct <= 50 ? 'warning' : 'normal';
+        if (inkState !== this.lastInkState) {
+          this.dom.inkCard.classList.toggle('is-warning', inkState === 'warning');
+          this.dom.inkCard.classList.toggle('is-low', inkState === 'low');
+          this.lastInkState = inkState;
+        }
+      }
+
       const progressText = `${session.completedSteps} / ${session.totalSteps}`;
       if (this.dom.progressText && progressText !== this.lastProgressText) {
         this.dom.progressText.textContent = progressText;
@@ -3983,6 +4121,83 @@
         this.dom.ctrlPauseLabel.textContent =
           state.mode === GAME_STATES.PAUSED ? 'Resume' : 'Pause';
       }
+    },
+  };
+
+  const EndgameController = {
+    isOpen: false,
+
+    bind(game) {
+      this.overlay = document.getElementById('endgame-overlay');
+      this.kicker = document.getElementById('endgame-kicker');
+      this.title = document.getElementById('endgame-title');
+      this.message = document.getElementById('endgame-message');
+      this.statConstellations = document.getElementById('endgame-stat-constellations');
+      this.statSecondLabel = document.getElementById('endgame-stat-second-label');
+      this.statSecondVal = document.getElementById('endgame-stat-second-val');
+      this.btnRestart = document.getElementById('btn-restart-chart');
+      this.btnMenu = document.getElementById('btn-endgame-menu');
+
+      if (this.btnRestart) {
+        this.btnRestart.addEventListener('click', () => game.restartChart());
+      }
+      if (this.btnMenu) {
+        this.btnMenu.addEventListener('click', () => game.setMode(GAME_STATES.TITLE));
+      }
+    },
+
+    open(kind, state) {
+      if (!this.overlay) return;
+      const isVictory = kind === 'victory';
+      const session = state.session || {};
+      const inkPct =
+        session.inkMax > 0
+          ? Math.max(0, Math.ceil((session.inkRemaining / session.inkMax) * 100))
+          : 0;
+
+      if (this.kicker) {
+        this.kicker.textContent = isVictory ? 'Celestial Harmony' : 'Marginalia Exhausted';
+      }
+      if (this.title) {
+        this.title.textContent = isVictory ? 'Planisphere Harmonized' : 'The Ink Has Faded';
+      }
+      if (this.message) {
+        this.message.textContent = isVictory
+          ? 'Every constellation awakened before the ancient ink could vanish from the vellum.'
+          : 'The marginalia ink dried out before all four constellations could be aligned.';
+      }
+      if (this.statConstellations) {
+        this.statConstellations.textContent = `${session.completedSteps || 0} / ${session.totalSteps || 4}`;
+      }
+      if (this.statSecondLabel) {
+        this.statSecondLabel.textContent = isVictory ? 'Ink Preserved' : 'Time Elapsed';
+      }
+      if (this.statSecondVal) {
+        this.statSecondVal.textContent = isVictory
+          ? `${inkPct}%`
+          : MathUtils.formatTime(session.elapsedSeconds || 0);
+      }
+
+      this.overlay.hidden = false;
+      this.overlay.setAttribute('aria-hidden', 'false');
+      this.isOpen = true;
+
+      requestAnimationFrame(() => {
+        this.overlay.classList.add('is-open');
+        if (this.btnRestart) this.btnRestart.focus();
+      });
+    },
+
+    close() {
+      if (!this.overlay || !this.isOpen) return;
+      this.overlay.classList.remove('is-open');
+      this.overlay.setAttribute('aria-hidden', 'true');
+      this.isOpen = false;
+      window.setTimeout(() => {
+        if (!this.isOpen && this.overlay) {
+          this.overlay.hidden = true;
+        }
+      }, 240);
     },
   };
 
@@ -4125,8 +4340,12 @@
       session: {
         levelLabel: 'I · Dawn',
         elapsedSeconds: 0,
+        inkMax: CONFIG.initialInkSeconds,
+        inkRemaining: CONFIG.initialInkSeconds,
         completedSteps: 0,
         totalSteps: 4,
+        chartCompleted: false,
+        victoryDelay: 0,
       },
     },
     dom: {},
@@ -4157,6 +4376,7 @@
       this.bindEvents();
       MenuController.bind(this);
       HudController.bind(this);
+      EndgameController.bind(this);
       HudController.sync(this.state);
 
       Viewport.resize();
@@ -4220,7 +4440,7 @@
         if (
           action.code === 'Space' &&
           !MenuController.activeModalId &&
-          this.state.mode !== GAME_STATES.TITLE
+          (this.state.mode === GAME_STATES.ACTIVE || this.state.mode === GAME_STATES.PAUSED)
         ) {
           action.event.preventDefault();
           this.togglePause();
@@ -4228,6 +4448,12 @@
       }
 
       PhaseRegistry.invoke('onInput', action, this.state, Viewport);
+    },
+
+    restartChart() {
+      EndgameController.close();
+      GameBoardScene.resetBoardState(this.state);
+      this.setMode(GAME_STATES.ACTIVE);
     },
 
     togglePause() {
@@ -4239,9 +4465,25 @@
     },
 
     setMode(nextMode) {
+      if (
+        nextMode === GAME_STATES.ACTIVE &&
+        this.state.mode === GAME_STATES.TITLE &&
+        (this.state.session.inkRemaining <= 0 || this.state.session.chartCompleted)
+      ) {
+        GameBoardScene.resetBoardState(this.state);
+      }
+
       this.state.mode = nextMode;
       if (this.dom.shell) {
         this.dom.shell.dataset.state = nextMode;
+      }
+
+      if (nextMode === GAME_STATES.GAME_OVER) {
+        EndgameController.open('gameover', this.state);
+      } else if (nextMode === GAME_STATES.VICTORY) {
+        EndgameController.open('victory', this.state);
+      } else {
+        EndgameController.close();
       }
 
       if (nextMode !== GAME_STATES.ACTIVE) {
@@ -4266,6 +4508,8 @@
         [GAME_STATES.TITLE]: 'Observatory Ready',
         [GAME_STATES.ACTIVE]: 'Chart Active',
         [GAME_STATES.PAUSED]: 'Paused',
+        [GAME_STATES.GAME_OVER]: 'Ink Exhausted',
+        [GAME_STATES.VICTORY]: 'Chart Complete',
       };
       this.setStatusText(statusLabels[nextMode] || nextMode);
       GameBoardScene.updateStatusReadout(this.state);
@@ -4331,6 +4575,7 @@
     InputManager,
     CosmosLayer,
     HudController,
+    EndgameController,
     MenuController,
     GameApp,
   };
