@@ -39,7 +39,7 @@
 
   const CONFIG = Object.freeze({
     title: 'Parchment Planisphere',
-    phaseLabel: 'Phase 2 — Game Canvas',
+    phaseLabel: 'Phase 3 — Parchment Manuscript',
     maxDeltaSeconds: 0.05,
     maxDpr: 2,
     ambientStarCount: 96,
@@ -320,7 +320,7 @@
     getPattern(ctx) {
       if (this.pattern) return this.pattern;
 
-      const size = 220;
+      const size = 256;
       const offscreen = document.createElement('canvas');
       offscreen.width = size;
       offscreen.height = size;
@@ -329,23 +329,32 @@
       octx.fillStyle = PALETTE.parchmentLight;
       octx.fillRect(0, 0, size, size);
 
-      for (let i = 0; i < 650; i++) {
+      // Subtle cross-hatched vellum fibers
+      for (let i = 0; i < 900; i++) {
         const x = MathUtils.seededRandom(i * 5 + 1) * size;
         const y = MathUtils.seededRandom(i * 5 + 2) * size;
-        const w = 1 + MathUtils.seededRandom(i * 5 + 3) * 3.5;
+        const len = 1 + MathUtils.seededRandom(i * 5 + 3) * 4.5;
+        const vertical = i % 5 === 0;
         octx.fillStyle =
-          i % 2 === 0
-            ? 'rgba(154, 118, 28, 0.045)'
-            : 'rgba(255, 252, 245, 0.08)';
-        octx.fillRect(x, y, w, 1);
+          i % 3 === 0
+            ? 'rgba(130, 96, 44, 0.05)'
+            : i % 3 === 1
+              ? 'rgba(255, 252, 245, 0.085)'
+              : 'rgba(154, 118, 28, 0.035)';
+        if (vertical) {
+          octx.fillRect(x, y, 1, len);
+        } else {
+          octx.fillRect(x, y, len, 1);
+        }
       }
 
-      for (let j = 0; j < 18; j++) {
+      // Warm antique age mottling / foxing patches
+      for (let j = 0; j < 26; j++) {
         const bx = MathUtils.seededRandom(j * 11 + 3) * size;
         const by = MathUtils.seededRandom(j * 11 + 7) * size;
-        const br = 8 + MathUtils.seededRandom(j * 11 + 9) * 26;
+        const br = 10 + MathUtils.seededRandom(j * 11 + 9) * 32;
         const g = octx.createRadialGradient(bx, by, 1, bx, by, br);
-        g.addColorStop(0, 'rgba(185, 158, 110, 0.09)');
+        g.addColorStop(0, j % 2 === 0 ? 'rgba(185, 158, 110, 0.09)' : 'rgba(130, 96, 44, 0.055)');
         g.addColorStop(1, 'rgba(185, 158, 110, 0)');
         octx.fillStyle = g;
         octx.beginPath();
@@ -353,8 +362,274 @@
         octx.fill();
       }
 
+      // Fine sepia ink micro-flecks
+      for (let k = 0; k < 55; k++) {
+        const fx = MathUtils.seededRandom(k * 17 + 4) * size;
+        const fy = MathUtils.seededRandom(k * 17 + 8) * size;
+        octx.fillStyle = 'rgba(68, 48, 28, 0.075)';
+        octx.fillRect(fx, fy, 1.1, 1.1);
+      }
+
       this.pattern = ctx.createPattern(offscreen, 'repeat');
       return this.pattern;
+    },
+  };
+
+  /* =========================================================================
+     3b. Antique Astronomical Manuscript Marginalia & Illustrations
+     ========================================================================= */
+  const ManuscriptDecor = {
+    renderBoardLayers(ctx, board) {
+      const { x, y, width, height, cx, cy, puzzleRadius, cornerRadius } = board;
+      const inset = Math.max(11, Math.min(width, height) * 0.028);
+      const innerInset = inset + 6;
+
+      // 1. Subtle scribe margin ruling inside parchment (clipped to board)
+      ctx.save();
+      DrawUtils.drawRoundedRect(ctx, x, y, width, height, cornerRadius);
+      ctx.clip();
+
+      this.renderScribeLines(ctx, x, y, width, height, inset);
+
+      // 2. Faded astronomical illustrations & subtle constellations in wide wings
+      const outerWing = cx - x - puzzleRadius * 1.15 - inset;
+      if (outerWing >= 54) {
+        this.renderWingIllustrations(ctx, board, inset, outerWing);
+      }
+
+      ctx.restore();
+
+      // 3. Double-ruled antique manuscript border & gold corner filigree
+      DrawUtils.drawRoundedRect(
+        ctx,
+        x + inset,
+        y + inset,
+        width - inset * 2,
+        height - inset * 2,
+        Math.max(6, cornerRadius - 4),
+        { stroke: PALETTE.goldAntique, lineWidth: 1.35 }
+      );
+      DrawUtils.drawRoundedRect(
+        ctx,
+        x + innerInset,
+        y + innerInset,
+        width - innerInset * 2,
+        height - innerInset * 2,
+        Math.max(4, cornerRadius - 7),
+        { stroke: 'rgba(154, 118, 28, 0.36)', lineWidth: 0.85 }
+      );
+
+      const ornamentSize = MathUtils.clamp(Math.min(width, height) * 0.056, 18, 32);
+      DrawUtils.drawCornerOrnament(ctx, x + inset, y + inset, ornamentSize, 0);
+      DrawUtils.drawCornerOrnament(ctx, x + width - inset, y + inset, ornamentSize, 1);
+      DrawUtils.drawCornerOrnament(ctx, x + width - inset, y + height - inset, ornamentSize, 2);
+      DrawUtils.drawCornerOrnament(ctx, x + inset, y + height - inset, ornamentSize, 3);
+
+      // 4. Readable manuscript marginalia labels & scale markings
+      this.renderTopBottomMarginalia(ctx, board, inset);
+    },
+
+    renderScribeLines(ctx, x, y, width, height, inset) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(78, 56, 32, 0.075)';
+      ctx.lineWidth = 0.8;
+
+      const headerLineY = y + inset + 26;
+      const footerLineY = y + height - inset - 24;
+      ctx.beginPath();
+      ctx.moveTo(x + inset + 26, headerLineY);
+      ctx.lineTo(x + width - inset - 26, headerLineY);
+      ctx.moveTo(x + inset + 26, footerLineY);
+      ctx.lineTo(x + width - inset - 26, footerLineY);
+      ctx.stroke();
+      ctx.restore();
+    },
+
+    renderTopBottomMarginalia(ctx, board, inset) {
+      const { x, y, width, height, cx } = board;
+      const fontSize = MathUtils.clamp(Math.round(width * 0.015), 9, 12);
+
+      ctx.save();
+      ctx.font = `italic 600 ${fontSize}px "Palatino Linotype", "Book Antiqua", Georgia, serif`;
+      ctx.fillStyle = 'rgba(54, 38, 22, 0.68)';
+      ctx.textBaseline = 'middle';
+
+      const topTextY = y + inset + 14;
+      if (width >= 420) {
+        ctx.textAlign = 'left';
+        ctx.fillText('FOLIO I · SPHAERA CAELESTIS', x + inset + 28, topTextY);
+        ctx.textAlign = 'right';
+        ctx.fillText('DECLINATIO XXIII° XXVII′', x + width - inset - 28, topTextY);
+      } else {
+        ctx.textAlign = 'center';
+        ctx.fillText('FOLIO I · SPHAERA CAELESTIS', cx, topTextY);
+      }
+
+      const bottomTextY = y + height - inset - 12;
+      ctx.textAlign = 'center';
+      ctx.font = `600 ${Math.max(8, fontSize - 1)}px "Palatino Linotype", "Book Antiqua", Georgia, serif`;
+      ctx.fillStyle = 'rgba(92, 66, 36, 0.64)';
+      ctx.fillText('TABULA ASTRONOMICA  ◆  CALIBRATIO HORIZONTIS', cx, bottomTextY);
+      ctx.restore();
+    },
+
+    renderWingIllustrations(ctx, board, inset, outerWing) {
+      const { x, y, width, height, cx, puzzleRadius } = board;
+      const leftCenterX = x + inset + outerWing * 0.5;
+      const rightCenterX = x + width - inset - outerWing * 0.5;
+      const topY = y + inset + height * 0.24;
+      const botY = y + height - inset - height * 0.24;
+      const figRadius = MathUtils.clamp(outerWing * 0.34, 18, 40);
+
+      // Top-left: Faded Armillary Sphere illustration
+      this.drawFadedArmillary(ctx, leftCenterX, topY, figRadius);
+
+      // Top-right: Faded Lunar Cycle illustration
+      this.drawFadedLunarCycle(ctx, rightCenterX, topY, figRadius);
+
+      // Bottom-left: Subtle Constellation Drawing (Lyra)
+      this.drawManuscriptConstellation(ctx, leftCenterX, botY, figRadius, [
+        { dx: -0.55, dy: -0.45, major: true },
+        { dx: -0.1, dy: -0.2 },
+        { dx: 0.35, dy: -0.32 },
+        { dx: 0.45, dy: 0.25 },
+        { dx: -0.05, dy: 0.42 },
+        { dx: -0.1, dy: -0.2 },
+      ], 'LYRA');
+
+      // Bottom-right: Subtle Constellation Drawing (Cygnus)
+      this.drawManuscriptConstellation(ctx, rightCenterX, botY, figRadius, [
+        { dx: 0, dy: -0.62, major: true },
+        { dx: 0, dy: -0.1 },
+        { dx: 0, dy: 0.55 },
+        { dx: 0, dy: -0.1 },
+        { dx: -0.62, dy: 0.05 },
+        { dx: 0.62, dy: -0.12 },
+      ], 'CYGNUS');
+
+      // Subtle ruled marginalia script lines in side margins on spacious boards
+      if (outerWing >= 84 && puzzleRadius > 0) {
+        this.drawFadedMarginaliaNotes(ctx, leftCenterX, board.cy, figRadius * 1.1);
+        this.drawFadedMarginaliaNotes(ctx, rightCenterX, board.cy, figRadius * 1.1);
+      }
+    },
+
+    drawFadedArmillary(ctx, cx, cy, r) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.strokeStyle = 'rgba(54, 38, 22, 0.28)';
+      ctx.fillStyle = 'rgba(154, 118, 28, 0.24)';
+      ctx.lineWidth = 1;
+
+      // Meridian & tilted ecliptic ellipses
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, MathUtils.TAU);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 0.96, r * 0.34, -0.35, 0, MathUtils.TAU);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 0.38, r * 0.96, 0.25, 0, MathUtils.TAU);
+      ctx.stroke();
+
+      // Axis & central solar dot
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 1.16);
+      ctx.lineTo(0, r * 1.16);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(0, 0, Math.max(2.5, r * 0.14), 0, MathUtils.TAU);
+      ctx.fill();
+
+      this.drawCaption(ctx, 'ORBIS SOLIS', 0, r + 14);
+      ctx.restore();
+    },
+
+    drawFadedLunarCycle(ctx, cx, cy, r) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.strokeStyle = 'rgba(54, 38, 22, 0.28)';
+      ctx.lineWidth = 1;
+
+      // Orbit arc
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.95, Math.PI * 0.15, Math.PI * 0.85, true);
+      ctx.stroke();
+
+      const phases = [-0.75, -0.25, 0.25, 0.75];
+      const moonR = Math.max(4.5, r * 0.2);
+      for (let i = 0; i < phases.length; i++) {
+        const mx = phases[i] * r * 1.15;
+        const my = (i === 1 || i === 2 ? -1 : 1) * r * 0.12;
+        ctx.beginPath();
+        ctx.arc(mx, my, moonR, 0, MathUtils.TAU);
+        ctx.fillStyle = i === 1 ? 'rgba(212, 175, 55, 0.35)' : 'rgba(54, 38, 22, 0.16)';
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      this.drawCaption(ctx, 'CYCLUS LUNAE', 0, r + 14);
+      ctx.restore();
+    },
+
+    drawManuscriptConstellation(ctx, cx, cy, r, nodes, label) {
+      ctx.save();
+      ctx.translate(cx, cy);
+
+      // Dashed sepia connecting lines
+      ctx.strokeStyle = 'rgba(78, 56, 32, 0.3)';
+      ctx.lineWidth = 0.95;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      for (let i = 0; i < nodes.length; i++) {
+        const px = nodes[i].dx * r;
+        const py = nodes[i].dy * r;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Delicate gilded-sepia star points
+      for (let i = 0; i < nodes.length; i++) {
+        const px = nodes[i].dx * r;
+        const py = nodes[i].dy * r;
+        const sr = nodes[i].major ? 2.6 : 1.7;
+        DrawUtils.drawCircle(ctx, px, py, sr, {
+          fill: nodes[i].major ? 'rgba(212, 175, 55, 0.72)' : 'rgba(54, 38, 22, 0.45)',
+          stroke: 'rgba(250, 246, 237, 0.65)',
+          lineWidth: 0.6,
+        });
+      }
+
+      this.drawCaption(ctx, label, 0, r + 14);
+      ctx.restore();
+    },
+
+    drawFadedMarginaliaNotes(ctx, cx, cy, span) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(78, 56, 32, 0.16)';
+      ctx.lineWidth = 0.9;
+      for (let row = -1; row <= 1; row++) {
+        const ly = cy + row * 8;
+        const w = span * (row === 1 ? 0.65 : 0.95);
+        ctx.beginPath();
+        ctx.moveTo(cx - w * 0.5, ly);
+        ctx.lineTo(cx + w * 0.5, ly);
+        ctx.stroke();
+      }
+      ctx.restore();
+    },
+
+    drawCaption(ctx, text, x, y) {
+      ctx.font = 'italic 600 9px "Palatino Linotype", "Book Antiqua", Georgia, serif';
+      ctx.fillStyle = 'rgba(54, 38, 22, 0.48)';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, x, y);
     },
   };
 
@@ -1260,51 +1535,21 @@
 
       ctx.restore();
 
-      // Celestial decorative borders (inner gold frame + corner astrolabe medallions)
-      const inset = Math.max(10, Math.min(width, height) * 0.028);
-      DrawUtils.drawRoundedRect(
-        ctx,
-        x + inset,
-        y + inset,
-        width - inset * 2,
-        height - inset * 2,
-        Math.max(6, cornerRadius - 4),
-        {
-          stroke: PALETTE.goldAntique,
-          lineWidth: 1.2,
-        }
-      );
-
-      const ornamentSize = MathUtils.clamp(Math.min(width, height) * 0.055, 18, 32);
-      DrawUtils.drawCornerOrnament(ctx, x + inset, y + inset, ornamentSize, 0);
-      DrawUtils.drawCornerOrnament(ctx, x + width - inset, y + inset, ornamentSize, 1);
-      DrawUtils.drawCornerOrnament(ctx, x + width - inset, y + height - inset, ornamentSize, 2);
-      DrawUtils.drawCornerOrnament(ctx, x + inset, y + height - inset, ornamentSize, 3);
-
-      // Subtle edge calibration ticks at top & bottom center of the decorative border
-      this.renderBorderScaleTicks(ctx, cx, y + inset, width * 0.34, 1);
-      this.renderBorderScaleTicks(ctx, cx, y + height - inset, width * 0.34, -1);
-    },
-
-    renderBorderScaleTicks(ctx, cx, edgeY, span, dirY) {
-      ctx.save();
-      ctx.strokeStyle = 'rgba(154, 118, 28, 0.55)';
-      ctx.lineWidth = 1;
-      const count = 12;
-      for (let i = -count; i <= count; i++) {
-        const tx = cx + (i / count) * (span * 0.5);
-        const len = i % 4 === 0 ? 7 : 3.5;
-        ctx.beginPath();
-        ctx.moveTo(tx, edgeY);
-        ctx.lineTo(tx, edgeY + len * dirY);
-        ctx.stroke();
-      }
-      ctx.restore();
+      // Antique manuscript borders, scribe lines, marginalia & faded illustrations
+      ManuscriptDecor.renderBoardLayers(ctx, board);
     },
 
     renderPuzzleArea(ctx, board, state) {
       const { cx, cy, puzzleRadius } = board;
       if (puzzleRadius <= 20) return;
+
+      // Outer carved parchment & gold ring halo for layered depth
+      DrawUtils.drawCircle(ctx, cx, cy, puzzleRadius * 1.13, {
+        stroke: 'rgba(154, 118, 28, 0.34)',
+        lineWidth: 1,
+        dash: [3, 5],
+      });
+      this.renderCardinalCompassLabels(ctx, cx, cy, puzzleRadius * 1.07);
 
       // Subtle hover / inspect illumination around the main puzzle area
       if (this.hoveringPuzzleArea || this.inspectFlash > 0) {
@@ -1322,7 +1567,16 @@
         DrawUtils.drawCircle(ctx, cx, cy, puzzleRadius * 1.18, { fill: hoverGlow });
       }
 
-      // Outer brass bezel framing the puzzle well
+      // Outer brass bezel framing the puzzle well (with soft inset drop shadow)
+      ctx.save();
+      ctx.shadowColor = 'rgba(36, 27, 20, 0.38)';
+      ctx.shadowBlur = 16;
+      ctx.shadowOffsetY = 5;
+      DrawUtils.drawCircle(ctx, cx, cy, puzzleRadius, {
+        fill: PALETTE.navyDeep,
+      });
+      ctx.restore();
+
       const bezelGrad = ctx.createLinearGradient(
         cx - puzzleRadius,
         cy - puzzleRadius,
@@ -1334,9 +1588,8 @@
       bezelGrad.addColorStop(1, PALETTE.goldAntique);
 
       DrawUtils.drawCircle(ctx, cx, cy, puzzleRadius, {
-        fill: PALETTE.navyDeep,
         stroke: bezelGrad,
-        lineWidth: 3,
+        lineWidth: 3.2,
       });
 
       // Recessed dark-navy celestial puzzle well
@@ -1426,6 +1679,24 @@
         stroke: PALETTE.navyDeep,
         lineWidth: 1.5,
       });
+    },
+
+    renderCardinalCompassLabels(ctx, cx, cy, ringR) {
+      const cardinals = ['N', 'E', 'S', 'W'];
+      const fontSize = MathUtils.clamp(Math.round(ringR * 0.075), 9, 13);
+
+      ctx.save();
+      ctx.font = `700 ${fontSize}px "Palatino Linotype", "Book Antiqua", Georgia, serif`;
+      ctx.fillStyle = PALETTE.goldAntique;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      for (let i = 0; i < 4; i++) {
+        const angle = (i * Math.PI) / 2 - Math.PI / 2;
+        const pos = MathUtils.polarToCartesian(cx, cy, ringR, angle);
+        ctx.fillText(cardinals[i], pos.x, pos.y);
+      }
+      ctx.restore();
     },
 
     renderPausedVeil(ctx, board) {
@@ -1852,6 +2123,7 @@
     MathUtils,
     DrawUtils,
     ParchmentTexture,
+    ManuscriptDecor,
     AssetRegistry,
     PhaseRegistry,
     Viewport,

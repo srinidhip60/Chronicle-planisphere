@@ -135,20 +135,26 @@ body {
   justify-content: flex-end;
 }
 
-.hud-pill,
-.hud-metric,
-.status-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.42rem 0.85rem;
-  border-radius: 10px;
-  background: rgba(11, 19, 43, 0.82);
-  border: 1px solid rgba(212, 175, 55, 0.4);
-  box-shadow: 0 8px 20px rgba(4, 8, 22, 0.45), inset 0 1px 0 rgba(250, 246, 237, 0.08);
-  backdrop-filter: blur(8px);
-  pointer-events: auto;
-}
+  /* HUD & Control Bar — Unified Antique Brass & Navy Identity */
+  .hud-pill,
+  .hud-metric,
+  .status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.42rem 0.85rem;
+    border-radius: 10px;
+    background:
+      var(--parchment-grain),
+      linear-gradient(180deg, rgba(19, 30, 61, 0.88) 0%, rgba(11, 19, 43, 0.92) 100%);
+    border: 1px solid rgba(212, 175, 55, 0.44);
+    box-shadow:
+      0 8px 20px rgba(4, 8, 22, 0.48),
+      inset 0 1px 0 rgba(250, 246, 237, 0.09),
+      inset 0 0 0 1px rgba(154, 118, 28, 0.16);
+    backdrop-filter: blur(8px);
+    pointer-events: auto;
+  }
 
 .hud-pill--btn {
   appearance: none;
@@ -267,9 +273,14 @@ body {
   gap: 0.55rem;
   padding: 0.48rem 0.65rem;
   border-radius: 14px;
-  background: rgba(11, 19, 43, 0.84);
-  border: 1px solid rgba(212, 175, 55, 0.42);
-  box-shadow: 0 14px 32px rgba(4, 8, 22, 0.65), inset 0 1px 0 rgba(250, 246, 237, 0.08);
+  background:
+    var(--parchment-grain),
+    linear-gradient(180deg, rgba(19, 30, 61, 0.88) 0%, rgba(11, 19, 43, 0.94) 100%);
+  border: 1px solid rgba(212, 175, 55, 0.45);
+  box-shadow:
+    0 14px 32px rgba(4, 8, 22, 0.65),
+    inset 0 1px 0 rgba(250, 246, 237, 0.1),
+    inset 0 0 0 1px rgba(154, 118, 28, 0.18);
   backdrop-filter: blur(10px);
   pointer-events: auto;
 }
