@@ -42,15 +42,16 @@
 
   const CONFIG = Object.freeze({
     title: 'Parchment Planisphere',
-    phaseLabel: 'Phase 10 — Sky Portals',
+    phaseLabel: 'Phase 11 — Level 1: Celestial Awakening',
     maxDeltaSeconds: 0.05,
     maxDpr: 2,
     ambientStarCount: 96,
     maxGoldenParticles: 42,
     baseRingRotationSpeed: 0.075,
-    initialInkSeconds: 75,
-    inkDiscoveryBonus: 8,
+    initialInkSeconds: 120,
+    inkDiscoveryBonus: 10,
     storageKey: 'parchment_planisphere_settings_v1',
+    progressStorageKey: 'parchment_planisphere_progress_v1',
   });
 
   const GAME_STATES = Object.freeze({
@@ -1933,11 +1934,23 @@
         layerMiddle.angle
       );
 
-      // Emitter prism nodes on Outer & Middle rings that feed the 4 Mirror Panels
-      this.drawEmitterNode(ctx, cx, cy, glyphRadius, layerOuter.angle);
-      this.drawEmitterNode(ctx, cx, cy, glyphRadius, layerOuter.angle + Math.PI);
-      this.drawEmitterNode(ctx, cx, cy, (midR1 + midR2) * 0.5, layerMiddle.angle - Math.PI / 6);
-      this.drawEmitterNode(ctx, cx, cy, (midR1 + midR2) * 0.5, layerMiddle.angle + (5 * Math.PI) / 6);
+      // Emitter prism nodes feeding active Mirror Panels
+      if (StarWheel.isLayerActive('outer') && MirrorPanels.isPanelActive('M2')) {
+        this.drawEmitterNode(ctx, cx, cy, glyphRadius, layerOuter.angle);
+        this.drawEmitterNode(ctx, cx, cy, glyphRadius, layerOuter.angle + Math.PI);
+      }
+      if (StarWheel.isLayerActive('middle')) {
+        this.drawEmitterNode(ctx, cx, cy, (midR1 + midR2) * 0.5, layerMiddle.angle - Math.PI / 6);
+        if (MirrorPanels.isPanelActive('M3')) {
+          this.drawEmitterNode(
+            ctx,
+            cx,
+            cy,
+            (midR1 + midR2) * 0.5,
+            layerMiddle.angle + (5 * Math.PI) / 6
+          );
+        }
+      }
 
       // 4. Layer 2 — Inner Planisphere Rete Ring (Ivory & Brushed Gold Filigree)
       const inR1 = radius * layerInner.innerRatio;
@@ -2102,6 +2115,7 @@
       },
     },
     order: ['hub', 'inner', 'middle', 'outer'],
+    activeLayerIds: ['outer', 'middle', 'inner'],
     hoveredLayerId: null,
     selectedLayerId: 'middle',
     draggingLayerId: null,
@@ -2111,7 +2125,14 @@
     dragStartY: 0,
     dragMovedPx: 0,
 
-    reset(startAngles = {}) {
+    isLayerActive(id) {
+      return id === 'hub' || this.activeLayerIds.indexOf(id) !== -1;
+    },
+
+    reset(startAngles = {}, activeIds = ['outer', 'middle', 'inner']) {
+      this.activeLayerIds = Array.isArray(activeIds) && activeIds.length > 0
+        ? [...activeIds]
+        : ['outer', 'middle', 'inner'];
       const defaults = {
         outer: startAngles.outer !== undefined ? startAngles.outer : 0,
         middle: startAngles.middle !== undefined ? startAngles.middle : MathUtils.TAU / 12,
@@ -2128,7 +2149,7 @@
         layer.snapFlash = 0;
       }
       this.hoveredLayerId = null;
-      this.selectedLayerId = 'middle';
+      this.selectedLayerId = this.activeLayerIds[0] || 'middle';
       this.draggingLayerId = null;
       this.wasSelectedBeforePress = false;
       this.dragMovedPx = 0;
@@ -2140,8 +2161,18 @@
       const rNorm = dist / radius;
       if (rNorm > 0.93) return null;
 
+      if (rNorm <= this.layers.hub.outerRatio) {
+        return 'hub';
+      }
+
+      // Single-wheel levels map any ring touch directly to the active main wheel
+      if (this.activeLayerIds.length === 1) {
+        return this.activeLayerIds[0];
+      }
+
       for (let i = 0; i < this.order.length; i++) {
         const layer = this.layers[this.order[i]];
+        if (!this.isLayerActive(layer.id)) continue;
         if (rNorm >= layer.innerRatio && rNorm <= layer.outerRatio) {
           return layer.id;
         }
@@ -2169,14 +2200,15 @@
     },
 
     selectNextLayer() {
-      const idx = this.order.indexOf(this.selectedLayerId);
-      const next = this.order[(idx + 1) % this.order.length];
+      const cycle = [...this.activeLayerIds, 'hub'];
+      const idx = cycle.indexOf(this.selectedLayerId);
+      const next = cycle[(idx + 1) % cycle.length];
       this.selectedLayerId = next;
       return this.layers[next];
     },
 
     selectById(id) {
-      if (this.layers[id]) {
+      if (this.layers[id] && this.isLayerActive(id)) {
         this.selectedLayerId = id;
         return this.layers[id];
       }
@@ -2418,12 +2450,24 @@
         isAligned: false,
       },
     ],
+    activePanelIds: ['M1', 'M2', 'M3', 'M4'],
     hoveredSwitchId: null,
     hoveredMirrorId: null,
     pressedSwitchId: null,
     focusedMirrorId: 'M1',
 
-    reset(startNormals = null) {
+    isPanelActive(id) {
+      return this.activePanelIds.indexOf(id) !== -1;
+    },
+
+    getActivePanels() {
+      return this.panels.filter((p) => this.isPanelActive(p.id));
+    },
+
+    reset(startNormals = null, activeIds = ['M1', 'M2', 'M3', 'M4']) {
+      this.activePanelIds = Array.isArray(activeIds) && activeIds.length > 0
+        ? [...activeIds]
+        : ['M1', 'M2', 'M3', 'M4'];
       for (let i = 0; i < this.panels.length; i++) {
         const p = this.panels[i];
         const startAngle =
@@ -2445,7 +2489,7 @@
       this.hoveredSwitchId = null;
       this.hoveredMirrorId = null;
       this.pressedSwitchId = null;
-      this.focusedMirrorId = 'M1';
+      this.focusedMirrorId = this.activePanelIds[0] || 'M1';
       this.evaluateAlignment();
     },
 
@@ -2510,8 +2554,9 @@
     },
 
     hitTestSwitch(px, py, board) {
-      for (let i = 0; i < this.panels.length; i++) {
-        const panel = this.panels[i];
+      const active = this.getActivePanels();
+      for (let i = 0; i < active.length; i++) {
+        const panel = active[i];
         const geo = this.getStationGeometry(panel, board);
         const halfW = geo.switchRadius * 1.15 + 5;
         const halfH = geo.switchRadius * 1.3 + 5;
@@ -2526,8 +2571,9 @@
     },
 
     hitTestMirror(px, py, board) {
-      for (let i = 0; i < this.panels.length; i++) {
-        const panel = this.panels[i];
+      const active = this.getActivePanels();
+      for (let i = 0; i < active.length; i++) {
+        const panel = active[i];
         const geo = this.getStationGeometry(panel, board);
         if (MathUtils.distance(px, py, geo.mirrorPos.x, geo.mirrorPos.y) <= geo.mirrorRadius + 6) {
           return panel.id;
@@ -2541,6 +2587,7 @@
      * Rejects overlapping calls while the mirror is animating or within debounce window.
      */
     toggleSwitch(id, nowMs = performance.now()) {
+      if (!this.isPanelActive(id)) return null;
       const panel = this.getById(id);
       if (!panel) return null;
 
@@ -2563,8 +2610,9 @@
 
     evaluateAlignment() {
       let alignedCount = 0;
-      for (let i = 0; i < this.panels.length; i++) {
-        const p = this.panels[i];
+      const active = this.getActivePanels();
+      for (let i = 0; i < active.length; i++) {
+        const p = active[i];
         const ring = StarWheel.layers[p.sourceRing];
         let wheelMatch = false;
 
@@ -2626,8 +2674,9 @@
 
   const MirrorPanelRenderer = {
     renderAll(ctx, board, inkRatio = 1) {
-      for (let i = 0; i < MirrorPanels.panels.length; i++) {
-        const panel = MirrorPanels.panels[i];
+      const active = MirrorPanels.getActivePanels();
+      for (let i = 0; i < active.length; i++) {
+        const panel = active[i];
         const geo = MirrorPanels.getStationGeometry(panel, board);
 
         this.renderConduit(ctx, panel, geo);
@@ -3022,13 +3071,15 @@
   ];
 
   const ConstellationSystem = {
+    allEntries: [],
     entries: [],
     discoveredIds: new Set(),
     activeBanner: null,
     harmonyBannerShown: false,
 
     init(catalog = CONSTELLATION_CATALOG) {
-      this.entries = catalog.map((def) => this.createEntry(def));
+      this.allEntries = catalog.map((def) => this.createEntry(def));
+      this.entries = [...this.allEntries];
       this.reset();
     },
 
@@ -3048,16 +3099,22 @@
     registerPattern(def) {
       if (!def || !def.id) return null;
       const entry = this.createEntry(def);
+      this.allEntries.push(entry);
       this.entries.push(entry);
       return entry;
     },
 
-    reset() {
+    reset(activeIds = null) {
       this.discoveredIds.clear();
       this.activeBanner = null;
       this.harmonyBannerShown = false;
-      for (let i = 0; i < this.entries.length; i++) {
-        const e = this.entries[i];
+      this.entries =
+        Array.isArray(activeIds) && activeIds.length > 0
+          ? this.allEntries.filter((e) => activeIds.indexOf(e.id) !== -1)
+          : [...this.allEntries];
+
+      for (let i = 0; i < this.allEntries.length; i++) {
+        const e = this.allEntries[i];
         e.status = 'unaligned';
         e.wheelAligned = false;
         e.mirrorAligned = false;
@@ -3447,34 +3504,86 @@
   const LevelManager = {
     LEVELS: [
       {
-        id: 'chart-1-dawn',
+        id: 'level-1-awakening',
         roman: 'I',
-        label: 'I · Dawn',
-        inkSeconds: 75,
+        label: 'I · Awakening',
+        title: 'Level 1: Celestial Awakening',
+        inkSeconds: 120,
         wheelStart: { outer: 0, middle: MathUtils.TAU / 12, inner: -MathUtils.TAU / 6 },
         mirrorStarts: [Math.PI / 2, Math.PI / 2, (3 * Math.PI) / 2, (7 * Math.PI) / 4],
+        activeWheelIds: ['middle'],
+        activeMirrorIds: ['M1'],
+        activeConstellations: ['lyra'],
+        isTutorial: true,
       },
       {
         id: 'chart-2-zenith',
         roman: 'II',
         label: 'II · Zenith',
+        title: 'Level 2: Celestial Zenith',
         inkSeconds: 70,
         wheelStart: { outer: MathUtils.TAU / 4, middle: MathUtils.TAU / 3, inner: 0 },
         mirrorStarts: [Math.PI / 4, (3 * Math.PI) / 4, (5 * Math.PI) / 4, (3 * Math.PI) / 2],
+        activeWheelIds: ['outer', 'middle', 'inner'],
+        activeMirrorIds: ['M1', 'M2', 'M3', 'M4'],
+        activeConstellations: ['lyra', 'orionis', 'cassiopeia', 'cygnus'],
+        isTutorial: false,
       },
       {
         id: 'chart-3-eclipse',
         roman: 'III',
         label: 'III · Eclipse',
+        title: 'Level 3: Solar Eclipse',
         inkSeconds: 65,
         wheelStart: { outer: MathUtils.TAU / 2, middle: (5 * Math.PI) / 12, inner: MathUtils.TAU / 6 },
         mirrorStarts: [0, Math.PI / 4, Math.PI, (5 * Math.PI) / 4],
+        activeWheelIds: ['outer', 'middle', 'inner'],
+        activeMirrorIds: ['M1', 'M2', 'M3', 'M4'],
+        activeConstellations: ['lyra', 'orionis', 'cassiopeia', 'cygnus'],
+        isTutorial: false,
       },
     ],
     currentIndex: 0,
     completedLevelIds: new Set(),
+    completedRecords: {},
     listeners: [],
     lastCompletion: null,
+
+    loadProgress() {
+      try {
+        const raw = localStorage.getItem(CONFIG.progressStorageKey);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.completedIds)) {
+          const validIds = new Set(this.LEVELS.map((lvl) => lvl.id));
+          this.completedLevelIds = new Set(
+            parsed.completedIds.filter((id) => validIds.has(id))
+          );
+        }
+        if (parsed && parsed.records && typeof parsed.records === 'object') {
+          this.completedRecords = { ...parsed.records };
+        }
+      } catch {
+        // Fallback safely if localStorage is unavailable or malformed
+      }
+    },
+
+    saveProgress() {
+      try {
+        const payload = {
+          completedIds: Array.from(this.completedLevelIds),
+          records: this.completedRecords,
+          updatedAt: Date.now(),
+        };
+        localStorage.setItem(CONFIG.progressStorageKey, JSON.stringify(payload));
+      } catch {
+        // Ignore storage quota / privacy mode errors cleanly
+      }
+    },
+
+    isLevelCompleted(levelId) {
+      return this.completedLevelIds.has(levelId);
+    },
 
     getCurrentLevel() {
       return this.LEVELS[this.currentIndex] || this.LEVELS[0];
@@ -3517,11 +3626,25 @@
           ? Math.max(0, Math.ceil((session.inkRemaining / session.inkMax) * 100))
           : 0;
 
+      const prev = this.completedRecords[level.id];
+      const elapsedSeconds = session.elapsedSeconds || 0;
+      this.completedRecords[level.id] = {
+        levelId: level.id,
+        title: level.title || level.label,
+        bestInkPct: prev ? Math.max(prev.bestInkPct || 0, inkPreservedPct) : inkPreservedPct,
+        bestTimeSeconds: prev
+          ? Math.min(prev.bestTimeSeconds || elapsedSeconds, elapsedSeconds)
+          : elapsedSeconds,
+        completedAt: Date.now(),
+      };
+      this.saveProgress();
+
       const payload = {
         levelId: level.id,
         levelIndex: this.currentIndex,
         levelLabel: level.label,
-        elapsedSeconds: session.elapsedSeconds || 0,
+        levelTitle: level.title || level.label,
+        elapsedSeconds,
         inkPreservedPct,
         hasNextLevel: this.hasNextLevel(),
       };
@@ -3690,12 +3813,153 @@
         ctx.fillText('ENTER', cx, cy + 1);
       }
 
-      // 6. Full-board ascension flare during portal entry transition
+      // 6. Celebratory celestial seal waves & ascension flare during portal entry transition
       if (SkyPortal.state === 'entering') {
+        const waveR = puzzleRadius * (0.3 + easeEnter * 1.18);
+        ctx.globalAlpha = MathUtils.clamp((1 - easeEnter) * 0.9, 0, 0.9);
+        DrawUtils.drawCircle(ctx, cx, cy, waveR, {
+          stroke: PALETTE.goldBright,
+          lineWidth: 2.5,
+        });
+        DrawUtils.drawCircle(ctx, cx, cy, waveR * 0.78, {
+          stroke: PALETTE.portalCyan,
+          lineWidth: 1.6,
+          dash: [6, 5],
+        });
+
+        for (let r = 0; r < 8; r++) {
+          const rayAngle = t * 1.8 + (r * MathUtils.TAU) / 8;
+          const p0 = MathUtils.polarToCartesian(cx, cy, portalR * 0.55, rayAngle);
+          const p1 = MathUtils.polarToCartesian(cx, cy, waveR * 1.06, rayAngle);
+          ctx.strokeStyle = r % 2 === 0 ? PALETTE.goldBright : PALETTE.portalCyan;
+          ctx.lineWidth = r % 2 === 0 ? 1.8 : 1.3;
+          ctx.beginPath();
+          ctx.moveTo(p0.x, p0.y);
+          ctx.lineTo(p1.x, p1.y);
+          ctx.stroke();
+        }
+
         ctx.globalAlpha = MathUtils.clamp(easeEnter * 0.85, 0, 0.85);
         DrawUtils.drawCircle(ctx, cx, cy, puzzleRadius * (0.6 + easeEnter * 1.4), {
           fill: 'rgba(250, 246, 237, 0.9)',
         });
+      }
+
+      ctx.restore();
+    },
+  };
+
+  /* =========================================================================
+     9e. Interactive Level 1 Tutorial Instruction System
+     ========================================================================= */
+  const TutorialGuide = {
+    getStepInfo(state) {
+      const level = LevelManager.getCurrentLevel();
+      if (!level || !level.isTutorial || !state || state.mode !== GAME_STATES.ACTIVE) {
+        return null;
+      }
+
+      if (SkyPortal.isUnlocked) {
+        if (SkyPortal.state === 'entering' || SkyPortal.state === 'entered') {
+          return null;
+        }
+        return {
+          step: 3,
+          total: 3,
+          title: 'Step 3 of 3 · Enter the Sky Portal',
+          hint: 'Lyra is harmonized! Click the glowing Sky Portal at the center.',
+          target: 'portal',
+        };
+      }
+
+      const m1 = MirrorPanels.getById('M1');
+      if (m1 && !m1.wheelAligned) {
+        return {
+          step: 1,
+          total: 3,
+          title: 'Step 1 of 3 · Align the Star Wheel',
+          hint: 'Drag the gold star wheel (or use Rotate CCW / Q) until its beam hits Mirror I.',
+          target: 'wheel',
+        };
+      }
+
+      return {
+        step: 2,
+        total: 3,
+        title: 'Step 2 of 3 · Rotate Mirror I',
+        hint: 'Click Switch SW I twice to turn Mirror I to 180° onto Lyra.',
+        target: 'switch',
+      };
+    },
+
+    render(ctx, board, state) {
+      const info = this.getStepInfo(state);
+      if (!info || board.puzzleRadius <= 20) return;
+
+      const t = CosmosLayer.elapsed || 0;
+      const pulse = 0.5 + 0.5 * Math.sin(t * 4.2);
+      const { cx, cy, puzzleRadius } = board;
+
+      ctx.save();
+
+      // 1. Subtle animated golden target ring on the relevant puzzle object
+      if (info.target === 'wheel') {
+        DrawUtils.drawCircle(ctx, cx, cy, puzzleRadius * (0.64 + 0.025 * pulse), {
+          stroke: `rgba(242, 212, 121, ${(0.35 + 0.45 * pulse).toFixed(3)})`,
+          lineWidth: 2,
+          dash: [6, 5],
+        });
+      } else if (info.target === 'switch') {
+        const m1 = MirrorPanels.getById('M1');
+        if (m1) {
+          const geom = MirrorPanels.getStationGeometry(m1, board);
+          DrawUtils.drawCircle(
+            ctx,
+            geom.switchPos.x,
+            geom.switchPos.y,
+            geom.switchRadius * (1.75 + 0.35 * pulse),
+            {
+              stroke: `rgba(242, 212, 121, ${(0.45 + 0.45 * pulse).toFixed(3)})`,
+              lineWidth: 2.2,
+              dash: [4, 4],
+            }
+          );
+        }
+      } else if (info.target === 'portal') {
+        DrawUtils.drawCircle(ctx, cx, cy, puzzleRadius * (0.43 + 0.04 * pulse), {
+          stroke: `rgba(186, 230, 253, ${(0.48 + 0.42 * pulse).toFixed(3)})`,
+          lineWidth: 2.2,
+        });
+      }
+
+      // 2. Interactive instruction banner inside the parchment top margin
+      // Yield cleanly while a constellation discovery announcement banner is active
+      if (!ConstellationSystem.activeBanner) {
+        const inset = Math.max(11, Math.min(board.width, board.height) * 0.028);
+        const bannerW = Math.min(board.width - inset * 3, 470);
+        const bannerH = 38;
+        const bx = cx - bannerW * 0.5;
+        const by = board.y + inset + 26;
+
+        DrawUtils.drawRoundedRect(ctx, bx, by, bannerW, bannerH, 9, {
+          fill: 'rgba(11, 19, 43, 0.9)',
+          stroke: PALETTE.gold,
+          lineWidth: 1.3,
+          shadowColor: 'rgba(4, 8, 22, 0.4)',
+          shadowBlur: 14,
+          shadowOffsetY: 4,
+        });
+
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = '700 9.5px "Palatino Linotype", "Book Antiqua", Georgia, serif';
+        ctx.fillStyle = PALETTE.goldBright;
+        ctx.fillText(info.title.toUpperCase(), cx, by + 12.5);
+
+        const hintFontSize = bannerW < 360 ? 10 : 11;
+        ctx.font = `500 ${hintFontSize}px "Segoe UI", system-ui, sans-serif`;
+        ctx.fillStyle = PALETTE.ivory;
+        ctx.fillText(info.hint, cx, by + 26.5, bannerW - 18);
       }
 
       ctx.restore();
@@ -3720,9 +3984,9 @@
 
     resetBoardState(state) {
       const level = LevelManager.getCurrentLevel();
-      StarWheel.reset(level.wheelStart);
-      MirrorPanels.reset(level.mirrorStarts);
-      ConstellationSystem.reset();
+      StarWheel.reset(level.wheelStart, level.activeWheelIds);
+      MirrorPanels.reset(level.mirrorStarts, level.activeMirrorIds);
+      ConstellationSystem.reset(level.activeConstellations);
       SkyPortal.reset();
       this.pulseWave = 0;
       this.inspectFlash = 0;
@@ -3732,10 +3996,12 @@
         state.session.inkMax = level.inkSeconds;
         state.session.inkRemaining = level.inkSeconds;
         state.session.completedSteps = 0;
+        state.session.totalSteps = ConstellationSystem.entries.length;
         state.session.chartCompleted = false;
         state.session.portalUnlocked = false;
       }
       this.updateStatusReadout(state);
+      HudController.sync(state);
     },
 
     getInkRatio(state) {
@@ -4156,7 +4422,7 @@
       this.renderCenteredBoard(ctx, board, inkRatio);
 
       // 3. Centered main puzzle area inside the board
-      this.renderPuzzleArea(ctx, board, inkRatio);
+      this.renderPuzzleArea(ctx, board, inkRatio, state);
 
       // 4. Subtle reticle outside the interactive star wheel
       if (
@@ -4240,7 +4506,7 @@
       ManuscriptDecor.renderBoardLayers(ctx, board, inkRatio);
     },
 
-    renderPuzzleArea(ctx, board, inkRatio = 1) {
+    renderPuzzleArea(ctx, board, inkRatio = 1, state = GameApp.state) {
       const { cx, cy, puzzleRadius } = board;
       if (puzzleRadius <= 20) return;
 
@@ -4276,6 +4542,9 @@
 
       // Render celestial Sky Portal in the center of the planisphere
       SkyPortalRenderer.render(ctx, board);
+
+      // Render interactive Level 1 tutorial instructions & target beacons
+      TutorialGuide.render(ctx, board, state);
 
       // Render discovered constellation tracker & animated discovery banner
       ConstellationRenderer.renderDiscoveredTracker(ctx, board);
@@ -4509,7 +4778,7 @@
           : 'The marginalia ink dried out before the sky portal could be awakened.';
       }
       if (this.statConstellations) {
-        this.statConstellations.textContent = `${session.completedSteps || 0} / ${session.totalSteps || 4}`;
+        this.statConstellations.textContent = `${session.completedSteps || 0} / ${session.totalSteps || ConstellationSystem.entries.length || 1}`;
       }
       if (this.statSecondLabel) {
         this.statSecondLabel.textContent = isVictory ? 'Ink Preserved' : 'Time Elapsed';
@@ -4692,14 +4961,14 @@
       initialized: false,
       settings: { ...DEFAULT_SETTINGS },
       session: {
-        levelLabel: 'I · Dawn',
+        levelLabel: 'I · Awakening',
         elapsedSeconds: 0,
         inkMax: CONFIG.initialInkSeconds,
         inkRemaining: CONFIG.initialInkSeconds,
         completedSteps: 0,
-        totalSteps: 4,
+        totalSteps: 1,
         chartCompleted: false,
-        victoryDelay: 0,
+        portalUnlocked: false,
       },
     },
     dom: {},
@@ -4710,6 +4979,7 @@
       if (this.state.initialized) return;
 
       this.state.settings = MenuController.loadSettings();
+      LevelManager.loadProgress();
       this.cacheDom();
       this.setStatusText('Aligning Spheres…');
 
@@ -4749,6 +5019,8 @@
         controlsBar: document.getElementById('game-controls-bar'),
         statusText: document.getElementById('status-text'),
         btnPlay: document.getElementById('btn-play'),
+        btnPlayLabel: document.getElementById('btn-play-label'),
+        menuProgressNote: document.getElementById('menu-progress-note'),
         btnBackMenu: document.getElementById('btn-back-menu'),
         modalBackdrop: document.getElementById('modal-backdrop'),
       };
@@ -4879,8 +5151,35 @@
       this.setStatusText(statusLabels[nextMode] || nextMode);
       GameBoardScene.updateStatusReadout(this.state);
       HudController.sync(this.state);
+      if (nextMode === GAME_STATES.TITLE || nextMode === GAME_STATES.VICTORY) {
+        this.updateMenuProgressNote();
+      }
 
       requestAnimationFrame(() => Viewport.resize());
+    },
+
+    updateMenuProgressNote() {
+      const completedCount = LevelManager.completedLevelIds.size;
+      const totalLevels = LevelManager.LEVELS.length;
+      const level1Done = LevelManager.isLevelCompleted('level-1-awakening');
+      const current = LevelManager.getCurrentLevel();
+
+      if (this.dom.menuProgressNote) {
+        if (completedCount > 0) {
+          this.dom.menuProgressNote.hidden = false;
+          this.dom.menuProgressNote.textContent =
+            completedCount === 1 && level1Done
+              ? '✦ Level 1: Celestial Awakening Completed'
+              : `✦ ${completedCount} of ${totalLevels} Celestial Charts Completed`;
+        } else {
+          this.dom.menuProgressNote.hidden = true;
+        }
+      }
+
+      if (this.dom.btnPlayLabel) {
+        this.dom.btnPlayLabel.textContent =
+          completedCount > 0 ? `Continue · ${current.label}` : 'Play Game';
+      }
     },
 
     setStatusText(text) {
@@ -4937,6 +5236,7 @@
     LevelManager,
     SkyPortal,
     SkyPortalRenderer,
+    TutorialGuide,
     AssetRegistry,
     PhaseRegistry,
     Viewport,
