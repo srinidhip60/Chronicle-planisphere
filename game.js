@@ -42,7 +42,7 @@
 
   const CONFIG = Object.freeze({
     title: 'Parchment Planisphere',
-    phaseLabel: 'Phase 16 — Complete Observatory HUD',
+    phaseLabel: 'Phase 17 — Soundscapes & Celestial Effects',
     maxDeltaSeconds: 0.05,
     maxDpr: 2,
     ambientStarCount: 96,
@@ -73,6 +73,7 @@
     motion: 'normal',
     stars: 'rich',
     audioVolume: 75,
+    music: 'on',
   });
 
   /* =========================================================================
@@ -398,10 +399,23 @@
   };
 
   /* =========================================================================
-     3a. Synthesized Observatory Sound Engine (Web Audio API, Zero-Dependency)
+     3a. Synthesized Observatory Sound Engine (Ambient Music + SFX, Web Audio)
      ========================================================================= */
   const SoundEngine = {
     ctx: null,
+    sfxGain: null,
+    ambientGain: null,
+    ambientFilter: null,
+    ambientTimerId: 0,
+    ambientActive: false,
+    ambientChordIndex: 0,
+    lastHoverTimeMs: 0,
+    AMBIENT_CHORDS: [
+      [146.83, 220.0, 293.66, 349.23, 440.0], // Dm7 / A
+      [130.81, 196.0, 261.63, 329.63, 392.0], // Cmaj7
+      [116.54, 174.61, 233.08, 293.66, 349.23], // Bbmaj7
+      [110.0, 164.81, 220.0, 261.63, 329.63], // Am7
+    ],
 
     getVolume() {
       const vol =
@@ -409,6 +423,11 @@
           ? GameApp.state.settings.audioVolume
           : 75;
       return MathUtils.clamp(Number(vol) / 100, 0, 1);
+    },
+
+    isMusicEnabled() {
+      const settings = GameApp && GameApp.state ? GameApp.state.settings : DEFAULT_SETTINGS;
+      return this.getVolume() > 0.01 && settings.music !== 'off';
     },
 
     ensureContext() {
@@ -420,6 +439,20 @@
           const AudioCtx = global.AudioContext || global.webkitAudioContext;
           if (!AudioCtx) return null;
           this.ctx = new AudioCtx();
+
+          this.sfxGain = this.ctx.createGain();
+          this.sfxGain.gain.setValueAtTime(1, this.ctx.currentTime);
+          this.sfxGain.connect(this.ctx.destination);
+
+          this.ambientFilter = this.ctx.createBiquadFilter();
+          this.ambientFilter.type = 'lowpass';
+          this.ambientFilter.frequency.setValueAtTime(820, this.ctx.currentTime);
+          this.ambientFilter.Q.setValueAtTime(0.6, this.ctx.currentTime);
+
+          this.ambientGain = this.ctx.createGain();
+          this.ambientGain.gain.setValueAtTime(0, this.ctx.currentTime);
+          this.ambientFilter.connect(this.ambientGain);
+          this.ambientGain.connect(this.ctx.destination);
         }
         if (this.ctx.state === 'suspended') {
           this.ctx.resume().catch(() => {});
@@ -427,6 +460,109 @@
         return this.ctx;
       } catch {
         return null;
+      }
+    },
+
+    syncAmbientState() {
+      if (!this.ctx || !this.ambientGain) {
+        if (!this.isMusicEnabled()) {
+          this.stopAmbient();
+        }
+        return;
+      }
+
+      const enabled = this.isMusicEnabled() && document.visibilityState !== 'hidden';
+      const now = this.ctx.currentTime;
+      if (!enabled) {
+        this.ambientGain.gain.cancelScheduledValues(now);
+        this.ambientGain.gain.setTargetAtTime(0.0001, now, 0.08);
+        this.stopAmbient();
+        return;
+      }
+
+      const modeFactor =
+        GameApp && GameApp.state && GameApp.state.mode === GAME_STATES.PAUSED ? 0.38 : 1;
+      const targetVol = this.getVolume() * 0.14 * modeFactor;
+      this.ambientGain.gain.cancelScheduledValues(now);
+      this.ambientGain.gain.setTargetAtTime(targetVol, now, 0.35);
+
+      if (!this.ambientActive) {
+        this.startAmbient();
+      }
+    },
+
+    startAmbient() {
+      if (this.ambientActive || !this.isMusicEnabled()) return;
+      const ctx = this.ensureContext();
+      if (!ctx) return;
+
+      this.ambientActive = true;
+      this.syncAmbientState();
+      this.playAmbientPhrase();
+
+      if (this.ambientTimerId) {
+        window.clearInterval(this.ambientTimerId);
+      }
+      this.ambientTimerId = window.setInterval(() => {
+        if (!this.ambientActive || !this.isMusicEnabled()) {
+          this.stopAmbient();
+          return;
+        }
+        if (document.visibilityState === 'hidden') return;
+        this.playAmbientPhrase();
+      }, 3600);
+    },
+
+    stopAmbient() {
+      this.ambientActive = false;
+      if (this.ambientTimerId) {
+        window.clearInterval(this.ambientTimerId);
+        this.ambientTimerId = 0;
+      }
+    },
+
+    playAmbientPhrase() {
+      if (!this.ctx || !this.ambientFilter || !this.isMusicEnabled()) return;
+
+      const chord = this.AMBIENT_CHORDS[this.ambientChordIndex % this.AMBIENT_CHORDS.length];
+      this.ambientChordIndex += 1;
+      const now = this.ctx.currentTime;
+
+      // Soft celestial drone pad voices (root, fifth, celestial extension)
+      for (let i = 0; i < 3; i++) {
+        const osc = this.ctx.createOscillator();
+        const voiceGain = this.ctx.createGain();
+        osc.type = i === 0 ? 'sine' : 'triangle';
+        osc.frequency.setValueAtTime(chord[i], now);
+        osc.detune.setValueAtTime((i - 1) * 4, now);
+
+        voiceGain.gain.setValueAtTime(0.0001, now);
+        voiceGain.gain.linearRampToValueAtTime(i === 0 ? 0.32 : 0.14, now + 1.1);
+        voiceGain.gain.exponentialRampToValueAtTime(0.0001, now + 3.7);
+
+        osc.connect(voiceGain);
+        voiceGain.connect(this.ambientFilter);
+        osc.start(now);
+        osc.stop(now + 3.85);
+      }
+
+      // Delicate upper celestial harp shimmer notes
+      for (let h = 0; h < 2; h++) {
+        const delay = 0.55 + h * 1.15;
+        const noteFreq = chord[3 + (h % 2)] * (h === 1 ? 2 : 1);
+        const harp = this.ctx.createOscillator();
+        const harpGain = this.ctx.createGain();
+        harp.type = 'sine';
+        harp.frequency.setValueAtTime(noteFreq, now + delay);
+
+        harpGain.gain.setValueAtTime(0.0001, now + delay);
+        harpGain.gain.linearRampToValueAtTime(0.09, now + delay + 0.04);
+        harpGain.gain.exponentialRampToValueAtTime(0.0001, now + delay + 1.45);
+
+        harp.connect(harpGain);
+        harpGain.connect(this.ambientFilter);
+        harp.start(now + delay);
+        harp.stop(now + delay + 1.5);
       }
     },
 
@@ -450,9 +586,21 @@
       gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.sfxGain || ctx.destination);
       osc.start(now);
       osc.stop(now + duration + 0.02);
+    },
+
+    playButtonHover() {
+      const nowMs = performance.now();
+      if (nowMs - this.lastHoverTimeMs < 75) return;
+      this.lastHoverTimeMs = nowMs;
+      this.playTone(620, 680, 0.032, 'sine', 0.024, 0);
+    },
+
+    playButtonClick() {
+      this.playTone(460, 320, 0.045, 'triangle', 0.055, 0);
+      this.playTone(740, 880, 0.04, 'sine', 0.035, 0.012);
     },
 
     playSwitchToggle(isActive) {
@@ -467,15 +615,19 @@
       this.playTone(680, 520, 0.075, 'sine', 0.08, 0);
     },
 
+    playWheelTick() {
+      this.playTone(340, 260, 0.028, 'triangle', 0.032, 0);
+    },
+
     playWheelStep() {
       this.playTone(260, 190, 0.05, 'triangle', 0.06, 0);
     },
 
     playConstellationChime() {
       // Warm harmonic chord on constellation discovery
-      const notes = [523.25, 659.25, 783.99, 987.77]; // C5 E5 G5 B5
+      const notes = [523.25, 659.25, 783.99, 987.77, 1318.51]; // C5 E5 G5 B5 E6
       for (let i = 0; i < notes.length; i++) {
-        this.playTone(notes[i], notes[i], 0.48, 'sine', 0.09, i * 0.06);
+        this.playTone(notes[i], notes[i], i === 4 ? 0.65 : 0.48, 'sine', i === 4 ? 0.06 : 0.09, i * 0.058);
       }
     },
 
@@ -484,9 +636,9 @@
     },
 
     playVictoryFanfare() {
-      const notes = [523.25, 659.25, 783.99, 1046.5]; // C5 E5 G5 C6
+      const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51]; // C5 E5 G5 C6 E6
       for (let i = 0; i < notes.length; i++) {
-        this.playTone(notes[i], notes[i], 0.65, 'sine', 0.11, i * 0.09);
+        this.playTone(notes[i], notes[i], 0.68, 'sine', 0.105, i * 0.085);
       }
     },
 
@@ -498,16 +650,18 @@
     },
 
     playPortalOpen() {
-      // Ethereal golden-blue ascending shimmer
+      // Deep celestial resonance + ascending golden-blue shimmer
+      this.playTone(196.0, 293.66, 0.72, 'triangle', 0.09, 0);
       const notes = [392.0, 493.88, 587.33, 783.99, 987.77]; // G4 B4 D5 G5 B5
       for (let i = 0; i < notes.length; i++) {
-        this.playTone(notes[i] * 0.92, notes[i], 0.55, 'sine', 0.085, i * 0.075);
+        this.playTone(notes[i] * 0.92, notes[i], 0.58, 'sine', 0.085, i * 0.075);
       }
     },
 
     playPortalEnter() {
-      this.playTone(440, 880, 0.55, 'sine', 0.13, 0);
-      this.playTone(659.25, 1318.5, 0.5, 'triangle', 0.08, 0.06);
+      this.playTone(440, 880, 0.58, 'sine', 0.13, 0);
+      this.playTone(659.25, 1318.5, 0.54, 'triangle', 0.08, 0.06);
+      this.playTone(220, 440, 0.6, 'sine', 0.07, 0.03);
     },
   };
 
@@ -1357,6 +1511,7 @@
       const count = this.getActiveMoteCount(settings.particles);
       if (count === 0) return;
 
+      const sprite = this.getGlowSprite('gold');
       const { width, height } = viewport;
       ctx.save();
       for (let i = 0; i < count; i++) {
@@ -1365,17 +1520,147 @@
         const mx = (m.x + sway) * width + this.parallaxX * 0.55;
         const my = m.y * height + this.parallaxY * 0.55;
         const flicker = 0.65 + 0.35 * Math.sin(this.elapsed * 2.1 + m.phase);
-        const alpha = m.alpha * flicker;
+        const r = m.radius * 3.8;
 
-        const glow = ctx.createRadialGradient(mx, my, 0, mx, my, m.radius * 3.8);
-        glow.addColorStop(0, `rgba(250, 246, 237, ${(alpha * 0.95).toFixed(3)})`);
-        glow.addColorStop(0.35, `rgba(242, 212, 121, ${(alpha * 0.65).toFixed(3)})`);
-        glow.addColorStop(1, 'rgba(212, 175, 55, 0)');
+        ctx.globalAlpha = m.alpha * flicker;
+        if (sprite) {
+          ctx.drawImage(sprite, mx - r, my - r, r * 2, r * 2);
+        } else {
+          ctx.fillStyle = PALETTE.goldBright;
+          ctx.beginPath();
+          ctx.arc(mx, my, m.radius, 0, MathUtils.TAU);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    },
 
-        ctx.fillStyle = glow;
-        ctx.beginPath();
-        ctx.arc(mx, my, m.radius * 3.8, 0, MathUtils.TAU);
-        ctx.fill();
+    glowSprites: null,
+
+    getGlowSprite(tone = 'gold') {
+      if (!this.glowSprites) {
+        this.glowSprites = {};
+        const defs = {
+          gold: ['rgba(250, 246, 237, 0.96)', 'rgba(242, 212, 121, 0.65)', 'rgba(212, 175, 55, 0)'],
+          cyan: ['rgba(250, 246, 237, 0.96)', 'rgba(147, 197, 253, 0.68)', 'rgba(56, 189, 248, 0)'],
+          violet: ['rgba(250, 246, 237, 0.95)', 'rgba(216, 180, 254, 0.64)', 'rgba(139, 92, 246, 0)'],
+        };
+        for (const key in defs) {
+          const canvas = document.createElement('canvas');
+          canvas.width = 32;
+          canvas.height = 32;
+          const gctx = canvas.getContext('2d');
+          const grad = gctx.createRadialGradient(16, 16, 0, 16, 16, 16);
+          grad.addColorStop(0, defs[key][0]);
+          grad.addColorStop(0.35, defs[key][1]);
+          grad.addColorStop(1, defs[key][2]);
+          gctx.fillStyle = grad;
+          gctx.fillRect(0, 0, 32, 32);
+          this.glowSprites[key] = canvas;
+        }
+      }
+      return this.glowSprites[tone] || this.glowSprites.gold;
+    },
+  };
+
+  /* =========================================================================
+     7b. Pooled Glowing Interaction Particle System (Zero-GC Ring Buffer)
+     ========================================================================= */
+  const FXParticles = {
+    MAX_SLOTS: 72,
+    pool: [],
+    cursor: 0,
+
+    init() {
+      this.pool = [];
+      for (let i = 0; i < this.MAX_SLOTS; i++) {
+        this.pool.push({
+          active: false,
+          x: 0,
+          y: 0,
+          vx: 0,
+          vy: 0,
+          life: 0,
+          maxLife: 1,
+          size: 4,
+          tone: 'gold',
+        });
+      }
+      this.cursor = 0;
+    },
+
+    reset() {
+      for (let i = 0; i < this.pool.length; i++) {
+        this.pool[i].active = false;
+      }
+    },
+
+    spawnBurst(x, y, count = 8, tone = 'gold', speed = 56, size = 5.5) {
+      const settings = GameApp && GameApp.state ? GameApp.state.settings : DEFAULT_SETTINGS;
+      if (settings.particles === 'off') return;
+      if (this.pool.length === 0) this.init();
+
+      const scaledCount = settings.particles === 'low' ? Math.max(2, Math.floor(count * 0.5)) : count;
+      for (let i = 0; i < scaledCount; i++) {
+        const slot = this.pool[this.cursor];
+        this.cursor = (this.cursor + 1) % this.MAX_SLOTS;
+
+        const angle = (i / scaledCount) * MathUtils.TAU + Math.random() * 0.45;
+        const v = speed * (0.45 + Math.random() * 0.75);
+        slot.active = true;
+        slot.x = x;
+        slot.y = y;
+        slot.vx = Math.cos(angle) * v;
+        slot.vy = Math.sin(angle) * v;
+        slot.maxLife = 0.42 + Math.random() * 0.42;
+        slot.life = slot.maxLife;
+        slot.size = size * (0.75 + Math.random() * 0.65);
+        slot.tone = tone;
+      }
+    },
+
+    update(dt, state) {
+      const settings = state && state.settings ? state.settings : DEFAULT_SETTINGS;
+      if (settings.particles === 'off') {
+        this.reset();
+        return;
+      }
+      const drag = Math.exp(-3.4 * dt);
+      for (let i = 0; i < this.pool.length; i++) {
+        const p = this.pool[i];
+        if (!p.active) continue;
+        p.life -= dt;
+        if (p.life <= 0) {
+          p.active = false;
+          continue;
+        }
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.vx *= drag;
+        p.vy *= drag;
+      }
+    },
+
+    render(ctx, state) {
+      const settings = state && state.settings ? state.settings : DEFAULT_SETTINGS;
+      if (settings.particles === 'off') return;
+
+      ctx.save();
+      for (let i = 0; i < this.pool.length; i++) {
+        const p = this.pool[i];
+        if (!p.active) continue;
+        const alpha = MathUtils.clamp(p.life / p.maxLife, 0, 1);
+        const sprite = CosmosLayer.getGlowSprite(p.tone);
+        const r = p.size * (0.65 + 0.55 * alpha);
+        ctx.globalAlpha = alpha * 0.92;
+        if (sprite) {
+          ctx.drawImage(sprite, p.x - r, p.y - r, r * 2, r * 2);
+        } else {
+          ctx.fillStyle = PALETTE.goldBright;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, r * 0.45, 0, MathUtils.TAU);
+          ctx.fill();
+        }
       }
       ctx.restore();
     },
@@ -2465,6 +2750,7 @@
       layer.velocity = 0;
       layer.isSnapping = false;
       layer.targetAngle = layer.angle;
+      this.lastDragTickStep = Math.round(layer.angle / layer.snapStep);
       return layer;
     },
 
@@ -2487,6 +2773,12 @@
 
       layer.angle += delta;
       layer.targetAngle = layer.angle;
+
+      const tickStep = Math.round(layer.angle / layer.snapStep);
+      if (tickStep !== this.lastDragTickStep) {
+        this.lastDragTickStep = tickStep;
+        SoundEngine.playWheelTick();
+      }
 
       if (this.draggingLayerId !== 'hub' && dt > 0) {
         const instantVel = MathUtils.clamp(delta / dt, -10, 10);
@@ -5070,6 +5362,7 @@
         hiddenConstellations: Boolean(level.hiddenConstellations),
       });
       SkyPortal.reset();
+      FXParticles.reset();
       this.pulseWave = 0;
       this.inspectFlash = 0;
       this.hubPromptShown = false;
@@ -5192,6 +5485,15 @@
       const stateText = toggled.toggleActive ? 'ON' : 'OFF';
       GameApp.setStatusText(`SW ${toggled.roman} ${stateText} · ${summary}`);
       this.lastStatusLabel = '';
+
+      if (Viewport && Viewport.board && Viewport.board.puzzleRadius > 20) {
+        const swGeo = MirrorPanels.getStationGeometry(toggled, Viewport.board);
+        FXParticles.spawnBurst(swGeo.switchPos.x, swGeo.switchPos.y, 7, 'gold', 46, 4.5);
+        for (let i = 0; i < targets.length; i++) {
+          const tGeo = MirrorPanels.getStationGeometry(targets[i], Viewport.board);
+          FXParticles.spawnBurst(tGeo.mirrorPos.x, tGeo.mirrorPos.y, 6, 'cyan', 42, 4.5);
+        }
+      }
       return true;
     },
 
@@ -5524,6 +5826,7 @@
         state.session.elapsedSeconds += dt;
         StarWheel.update(dt, true);
         MirrorPanels.update(dt, true);
+        FXParticles.update(dt, state);
         const constellationState = ConstellationSystem.update(dt, StarWheel, MirrorPanels);
 
         if (state.session) {
@@ -5545,6 +5848,25 @@
           const label = constellationState.newlyDiscoveredNames.join(' & ');
           GameApp.setStatusText(`Discovered · ${label}! (+${CONFIG.inkDiscoveryBonus}s Ink)`);
           this.lastStatusLabel = '';
+          if (Viewport && Viewport.board && Viewport.board.puzzleRadius > 20) {
+            for (let c = 0; c < ConstellationSystem.entries.length; c++) {
+              const entry = ConstellationSystem.entries[c];
+              if (constellationState.newlyDiscoveredNames.indexOf(entry.name) !== -1) {
+                const m = MirrorPanels.getById(entry.mirrorId);
+                if (m) {
+                  const rGeo = MirrorPanels.getStationGeometry(m, Viewport.board);
+                  FXParticles.spawnBurst(
+                    rGeo.receptorPos.x,
+                    rGeo.receptorPos.y,
+                    14,
+                    entry.hiddenPattern ? 'violet' : 'gold',
+                    72,
+                    6
+                  );
+                }
+              }
+            }
+          }
           const bonusSec = CONFIG.inkDiscoveryBonus * constellationState.newlyDiscoveredNames.length;
           HudController.notify(
             'Constellation Awakened',
@@ -5576,6 +5898,10 @@
 
         if (allAligned && !SkyPortal.isUnlocked) {
           SkyPortal.unlock();
+          if (Viewport && Viewport.board && Viewport.board.puzzleRadius > 20) {
+            FXParticles.spawnBurst(Viewport.board.cx, Viewport.board.cy, 20, 'cyan', 95, 6.5);
+            FXParticles.spawnBurst(Viewport.board.cx, Viewport.board.cy, 14, 'gold', 68, 6);
+          }
           if (state.session) {
             state.session.portalUnlocked = true;
             state.session.chartCompleted = true; // Preserve ink once puzzle is solved
@@ -5806,6 +6132,9 @@
 
       // Render celestial Sky Portal in the center of the planisphere
       SkyPortalRenderer.render(ctx, board);
+
+      // Render pooled glowing interaction sparks (wheel, switches, discovery, portal)
+      FXParticles.render(ctx, state);
 
       // Render interactive Level 1 tutorial instructions & target beacons
       TutorialGuide.render(ctx, board, state);
@@ -6353,6 +6682,7 @@
       const particlesEl = document.getElementById('setting-particles');
       const motionEl = document.getElementById('setting-motion');
       const starsEl = document.getElementById('setting-stars');
+      const musicEl = document.getElementById('setting-music');
       const audioEl = document.getElementById('setting-audio');
 
       if (particlesEl) {
@@ -6376,6 +6706,14 @@
           this.saveSettings(settings);
         });
       }
+      if (musicEl) {
+        musicEl.value = settings.music || 'on';
+        musicEl.addEventListener('change', () => {
+          settings.music = musicEl.value;
+          this.saveSettings(settings);
+          SoundEngine.syncAmbientState();
+        });
+      }
       if (audioEl) {
         audioEl.value = String(settings.audioVolume);
         audioEl.addEventListener('input', () => {
@@ -6384,6 +6722,7 @@
             game.lastAudioVolume = settings.audioVolume;
           }
           this.saveSettings(settings);
+          SoundEngine.syncAmbientState();
           HudController.sync(game.state);
         });
       }
@@ -6483,6 +6822,7 @@
       ]);
 
       CosmosLayer.init();
+      FXParticles.init();
       PhaseRegistry.invoke('init', this);
 
       this.bindEvents();
@@ -6517,6 +6857,36 @@
     bindEvents() {
       window.addEventListener('resize', () => this.handleResize());
       window.addEventListener('orientationchange', () => this.handleResize());
+      document.addEventListener('visibilitychange', () => {
+        SoundEngine.syncAmbientState();
+      });
+
+      const unlockAudio = () => {
+        if (SoundEngine.isMusicEnabled()) {
+          SoundEngine.startAmbient();
+        }
+      };
+      window.addEventListener('pointerdown', unlockAudio, { once: true, passive: true });
+      window.addEventListener('keydown', unlockAudio, { once: true, passive: true });
+
+      if (this.dom.shell) {
+        let lastHoveredBtn = null;
+        this.dom.shell.addEventListener('pointerover', (event) => {
+          const btn = event.target instanceof Element ? event.target.closest('button') : null;
+          if (btn !== lastHoveredBtn) {
+            lastHoveredBtn = btn;
+            if (btn && !btn.disabled) {
+              SoundEngine.playButtonHover();
+            }
+          }
+        });
+        this.dom.shell.addEventListener('click', (event) => {
+          const btn = event.target instanceof Element ? event.target.closest('button') : null;
+          if (btn && !btn.disabled && btn.id !== 'ctrl-sound') {
+            SoundEngine.playButtonClick();
+          }
+        });
+      }
 
       if (this.dom.btnPlay) {
         this.dom.btnPlay.addEventListener('click', () => {
@@ -6598,6 +6968,7 @@
         audioEl.value = String(this.state.settings.audioVolume);
       }
       MenuController.saveSettings(this.state.settings);
+      SoundEngine.syncAmbientState();
       HudController.sync(this.state);
     },
 
@@ -6664,6 +7035,7 @@
       this.setStatusText(statusLabels[nextMode] || nextMode);
       GameBoardScene.updateStatusReadout(this.state);
       HudController.sync(this.state);
+      SoundEngine.syncAmbientState();
       if (nextMode === GAME_STATES.TITLE || nextMode === GAME_STATES.VICTORY) {
         this.updateMenuProgressNote();
       }
@@ -6757,6 +7129,7 @@
     Viewport,
     InputManager,
     CosmosLayer,
+    FXParticles,
     HudController,
     EndgameController,
     MenuController,
