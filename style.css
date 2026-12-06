@@ -1092,6 +1092,10 @@ body {
   font-size: 0.94rem;
 }
 
+.endgame-btn[hidden] {
+  display: none;
+}
+
 @keyframes inkUrgencyPulse {
   0%,
   100% {
